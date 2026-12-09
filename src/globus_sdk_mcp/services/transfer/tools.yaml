@@ -1,0 +1,200 @@
+client: TransferClient
+
+# Per-tool conventions:
+#   access:   read | write | destructive (required).
+#   expose:   direct = its own MCP tool; deferred = only via the meta-tools.
+#   params:   listed at the top level of the tool (basic), unless `extended: true`, in which case
+#             they are hidden and available as mcp_options.extended_params.
+#   response: `fields` are always returned; `extended_fields` are opt-in via
+#             mcp_options.include_fields.
+
+tools:
+  endpoint_search:
+    description: >-
+      List or search Globus Transfer endpoints and collections visible to the user.
+      Use filter_scope to list a class of collections (e.g. the user's own), and/or
+      filter_fulltext to search by text.
+    access: read
+    expose: direct
+    params:
+      filter_scope:
+        type: string
+        description: >-
+          Which class of endpoints/collections to list. my-endpoints: owned by the user;
+          administered-by-me: user has admin role; shared-with-me: shared with the user;
+          shared-by-me: guest collections the user manages; recently-used; in-use: with
+          active tasks owned by the user; all: everything visible.
+        enum: [my-endpoints, administered-by-me, shared-with-me, shared-by-me, recently-used, in-use, all]
+      filter_fulltext:
+        type: string
+        description: String to match endpoint and collection fields against.
+        min_length: 1
+      limit: {type: integer, description: Maximum number of results to return., default: 100, maximum: 100}
+      offset: {type: integer, description: Zero based offset into the result set., default: 0}
+      filter_owner_id: {type: string, description: Only include collections owned by this identity ID., extended: true}
+      filter_host_endpoint: {type: string, description: Only include guest collections hosted on this endpoint ID., extended: true}
+      filter_non_functional: {type: boolean, description: "If true, only include non-functional endpoints; if false, exclude them.", extended: true}
+      filter_entity_type:
+        type: string
+        description: Only include this type of endpoint or collection.
+        enum: [GCP_mapped_collection, GCP_guest_collection, GCSv5_endpoint, GCSv5_mapped_collection, GCSv5_guest_collection]
+        extended: true
+    response:
+      envelope: [limit, offset, has_next_page]
+      fields: &endpoint_fields [id, display_name, owner_id, owner_string, entity_type, description]
+      extended_fields: &endpoint_extended
+        [name, canonical_name, organization, department, contact_email, contact_info, info_link,
+         keywords, subscription_id, host_endpoint_id, gcs_version, https_server, tlsftp_server,
+         high_assurance, is_globus_connect, activated, mfa_required, force_encryption,
+         default_directory, public, non_functional, local_user_info_available, last_accessed_time,
+         user_message, network_use]
+
+  operation_ls:
+    description: List the contents of a directory on a Globus Transfer collection.
+    access: read
+    expose: direct
+    params:
+      endpoint_id: {type: string, description: ID of the collection (or endpoint) to list., required: true}
+      path: {type: string, description: Path to a directory., required: true}
+      limit: {type: integer, description: Maximum number of results to return., default: 100, maximum: 100000}
+      offset: {type: integer, description: Zero based offset into the result set., default: 0}
+      show_hidden: {type: boolean, description: Include hidden files (dotfiles)., extended: true}
+      orderby: {type: string, description: "Sort order, e.g. 'name ASC' or 'size DESC'.", extended: true}
+      filter: {type: string, description: "Filter string, e.g. 'name:~*.csv'.", extended: true}
+      local_user: {type: string, description: Local username to run the listing as (GCSv5 only)., extended: true}
+    response:
+      envelope: [path, absolute_path, total]
+      fields: [name, type, size, last_modified]
+      extended_fields: [link_target, user, group, permissions]
+
+  submit_transfer:
+    description: >-
+      Submit a transfer task between two Globus Transfer collections.
+      Use globus_sdk.TransferClient.task_event_list to monitor the task's progress.
+    access: write
+    expose: direct
+    builder: globus_sdk_mcp.services.transfer.builders:transfer_data
+    params:
+      source_collection_id: {type: string, description: ID of the source collection., required: true}
+      destination_collection_id: {type: string, description: ID of the destination collection., required: true}
+      source_path: {type: string, description: Path to the source directory or file., required: true}
+      destination_path: {type: string, description: Path to the destination directory or file., required: true}
+      label: {type: string, description: Label for the transfer task., default: Globus SDK MCP Transfer}
+      recursive: {type: boolean, description: Transfer a directory recursively (required when the source is a directory)., extended: true}
+      sync_level:
+        type: string
+        description: >-
+          Skip files already present at the destination: exists (same path), size, mtime,
+          or checksum (most thorough).
+        enum: [exists, size, mtime, checksum]
+        extended: true
+      verify_checksum: {type: boolean, description: Verify file integrity with checksums after transfer., extended: true}
+      preserve_timestamp: {type: boolean, description: Preserve file modification times., extended: true}
+      encrypt_data: {type: boolean, description: Encrypt data in transit between the collections., extended: true}
+      delete_destination_extra:
+        type: boolean
+        description: DESTRUCTIVE. Delete files at the destination that do not exist at the source.
+        extended: true
+    response:
+      fields: [task_id, code, message]
+      extended_fields: [submission_id, resource, request_id]
+
+  get_task:
+    description: Get the status and details of a Globus Transfer task.
+    access: read
+    expose: direct
+    params:
+      task_id: {type: string, description: ID of the task., required: true}
+    response:
+      fields: [task_id, status, label, type, request_time, completion_time, nice_status]
+      extended_fields: &task_extended
+        [owner_id, source_endpoint_id, source_endpoint_display_name, destination_endpoint_id,
+         destination_endpoint_display_name, deadline, files, directories, files_skipped,
+         files_transferred, bytes_transferred, bytes_checksummed, faults, subtasks_total,
+         subtasks_succeeded, subtasks_failed, subtasks_pending, subtasks_retrying,
+         subtasks_canceled, subtasks_expired, effective_bytes_per_second, is_paused,
+         sync_level, verify_checksum, encrypt_data, delete_destination_extra, recursive_symlinks,
+         preserve_timestamp, skip_source_errors, fail_on_quota_errors, command, history_deleted,
+         canceled_by_admin, canceled_by_admin_message]
+
+  task_list:
+    description: List the user's Globus Transfer tasks, newest first by default.
+    access: read
+    expose: direct
+    params:
+      limit: {type: integer, description: Maximum number of results to return., default: 10, maximum: 1000}
+      offset: {type: integer, description: Zero based offset into the result set., default: 0}
+      filter:
+        type: string
+        description: "Transfer task filter string, e.g. 'status:ACTIVE' or 'type:TRANSFER/status:FAILED'."
+      orderby: {type: string, description: "Sort order, e.g. 'request_time DESC'.", extended: true}
+    response:
+      envelope: [limit, offset, total]
+      fields: [task_id, status, label, type, request_time, completion_time, nice_status]
+      extended_fields: *task_extended
+
+  task_event_list:
+    description: >-
+      Get Globus Transfer task events to monitor the status and progress of a task.
+      Events are ordered by time descending (newest first).
+    access: read
+    expose: direct
+    params:
+      task_id: {type: string, description: ID of the task., required: true}
+      limit: {type: integer, description: Maximum number of results to return., default: 10, maximum: 1000}
+      offset: {type: integer, description: Zero based offset into the result set., default: 0}
+    response:
+      envelope: [limit, offset]
+      fields: [code, is_error, description, details, time]
+      extended_fields: [parent_task_id, DATA_TYPE]
+
+  # ---- deferred: reachable only through the meta-tools (search/describe/call_*) ----
+
+  get_endpoint:
+    keywords: [collection, details, info]
+    description: Get the details of a single Globus Transfer endpoint or collection.
+    access: read
+    params:
+      endpoint_id: {type: string, description: ID of the endpoint or collection., required: true}
+    response:
+      fields: *endpoint_fields
+      extended_fields: *endpoint_extended
+
+  operation_mkdir:
+    keywords: [create, folder, make, directory]
+    description: Create a directory on a Globus Transfer collection.
+    access: write
+    params:
+      endpoint_id: {type: string, description: ID of the collection., required: true}
+      path: {type: string, description: Path of the directory to create., required: true}
+      local_user: {type: string, description: Local username to act as (GCSv5 only)., extended: true}
+    response:
+      fields: [code, message]
+
+  cancel_task:
+    keywords: [stop, abort, kill]
+    description: >-
+      Cancel a Globus Transfer task that has not yet completed.
+      Files that were already transferred are not removed.
+    access: write
+    params:
+      task_id: {type: string, description: ID of the task to cancel., required: true}
+    response:
+      fields: [code, message]
+
+  submit_delete:
+    keywords: [remove, erase, rm, unlink]
+    description: >-
+      Submit a task that deletes a file or directory on a Globus Transfer collection.
+      Deleted data cannot be recovered. Use globus_sdk.TransferClient.task_event_list to monitor it.
+    access: destructive
+    builder: globus_sdk_mcp.services.transfer.builders:delete_data
+    params:
+      endpoint_id: {type: string, description: ID of the collection to delete from., required: true}
+      path: {type: string, description: Path of the file or directory to delete., required: true}
+      label: {type: string, description: Label for the delete task., default: Globus SDK MCP Delete}
+      recursive: {type: boolean, description: Delete a directory and everything in it (required for non-empty directories)., extended: true}
+      ignore_missing: {type: boolean, description: Do not fail if the path does not exist., extended: true}
+    response:
+      fields: [task_id, code, message]
+      extended_fields: [submission_id, resource, request_id]

@@ -1,0 +1,63 @@
+"""Run a catalog entry against the SDK. Knows nothing about how the tool was exposed to MCP."""
+
+from http import HTTPStatus
+from typing import Any
+
+import globus_sdk
+from mcp.server.mcpserver import Context
+from mcp.server.mcpserver.exceptions import ToolError
+from pydantic import BaseModel
+
+from globus_sdk_mcp.catalog import MCP_OPTIONS, CatalogEntry
+from globus_sdk_mcp.context import GlobusContext, get_client
+from globus_sdk_mcp.spec import ResponseSpec
+
+
+def invoke(ctx: Context[GlobusContext], entry: CatalogEntry, params: BaseModel) -> dict[str, Any]:
+    """Call the SDK method for `entry` with already-validated `params` (an entry.input_model)."""
+    client = get_client(ctx, entry.client_cls)
+
+    kwargs = {name: getattr(params, name) for name in entry.basic_params}
+    options = getattr(params, MCP_OPTIONS, None)
+    extended_params: BaseModel | None = getattr(options, "extended_params", None)
+    if extended_params:
+        kwargs.update(extended_params.model_dump(exclude_none=True))
+    extra_fields: list[str] = getattr(options, "include_fields", [])
+
+    if entry.builder:
+        sdk_kwargs = entry.builder(**kwargs)
+    else:
+        sdk_kwargs = {k: v for k, v in kwargs.items() if v is not None}
+
+    try:
+        res = _call_with_consent(getattr(client, entry.method), client, sdk_kwargs)
+    except globus_sdk.GlobusAPIError as e:
+        raise ToolError(f"{entry.id} failed: {e}") from e
+    return shape_response(res.data, entry.spec.response, extra_fields)
+
+
+def _call_with_consent(method: Any, client: Any, kwargs: dict[str, Any]) -> Any:
+    """Call an SDK method; on ConsentRequired, request the missing scopes and retry once."""
+    try:
+        return method(**kwargs)
+    except globus_sdk.GlobusAPIError as e:
+        if e.http_status == HTTPStatus.FORBIDDEN and e.code == "ConsentRequired":
+            for scope in e.info.consent_required.required_scopes:
+                client.add_app_scope(scope)
+            return method(**kwargs)
+        raise
+
+
+def _project(obj: dict[str, Any], fields: list[str]) -> dict[str, Any]:
+    return {k: obj[k] for k in fields if k in obj} if fields else obj
+
+
+def shape_response(
+    data: dict[str, Any], spec: ResponseSpec, extra_fields: list[str] | None = None
+) -> dict[str, Any]:
+    fields = [*spec.fields, *(extra_fields or [])] if spec.fields else []
+    if "DATA" in data:
+        out = {k: data[k] for k in spec.envelope if k in data}
+        out["data"] = [_project(item, fields) for item in data["DATA"]]
+        return out
+    return _project(data, fields)

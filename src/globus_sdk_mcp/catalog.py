@@ -1,0 +1,169 @@
+"""The catalog: every tool described in services/*/tools.yaml, validated against the SDK.
+
+The catalog knows nothing about MCP. Adapters (see adapters.py) decide how entries are exposed.
+"""
+
+import importlib
+import inspect
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Annotated, Any, Literal
+
+import globus_sdk
+import yaml
+from pydantic import BaseModel, ConfigDict, Field, create_model
+
+from globus_sdk_mcp.spec import ParamSpec, ServiceSpec, ToolSpec
+
+SERVICES_DIR = Path(__file__).parent / "services"
+
+# Reserved tool argument, handled by this server and never forwarded to the SDK.
+MCP_OPTIONS = "mcp_options"
+
+# Unknown keys are errors, not silently dropped (an LLM may put an extended param at top level).
+_STRICT = ConfigDict(extra="forbid")
+
+_PY_TYPES: dict[str, type] = {"string": str, "integer": int, "number": float, "boolean": bool}
+
+
+@dataclass(frozen=True)
+class CatalogEntry:
+    id: str  # canonical identifier, e.g. "globus_sdk.TransferClient.task_list"
+    service: str
+    method: str
+    client_cls: type[globus_sdk.BaseClient]
+    spec: ToolSpec
+    # name -> (annotation, default); default is `...` when required. Required fields come first.
+    # This one structure drives both the input model and direct tools' function signatures.
+    fields: dict[str, tuple[Any, Any]]
+    input_model: type[BaseModel]
+    builder: Callable[..., dict[str, Any]] | None
+
+    @property
+    def basic_params(self) -> list[str]:
+        return [n for n in self.fields if n != MCP_OPTIONS]
+
+
+def entry_id(client_cls: type[globus_sdk.BaseClient], method: str) -> str:
+    return f"globus_sdk.{client_cls.__name__}.{method}"
+
+
+def available_services() -> list[str]:
+    return sorted(d.name for d in SERVICES_DIR.iterdir() if (d / "tools.yaml").is_file())
+
+
+def load_catalog(services: Iterable[str] | None = None) -> dict[str, CatalogEntry]:
+    catalog: dict[str, CatalogEntry] = {}
+    for service in services if services is not None else available_services():
+        spec = ServiceSpec.model_validate(
+            yaml.safe_load((SERVICES_DIR / service / "tools.yaml").read_text())
+        )
+        client_cls = _client_class(spec)
+        for method, tool in spec.tools.items():
+            entry = _build_entry(service, client_cls, method, tool)
+            if entry.id in catalog:
+                raise ValueError(f"duplicate tool {entry.id}")
+            catalog[entry.id] = entry
+    return catalog
+
+
+def _client_class(spec: ServiceSpec) -> type[globus_sdk.BaseClient]:
+    cls = getattr(globus_sdk, spec.client, None)
+    if not (isinstance(cls, type) and issubclass(cls, globus_sdk.BaseClient)):
+        raise ValueError(f"{spec.client!r} is not a globus-sdk client class")
+    return cls
+
+
+def validate_tool(client_cls: type[globus_sdk.BaseClient], method: str, tool: ToolSpec) -> None:
+    """Fail fast if the YAML has drifted from the installed SDK."""
+    name = entry_id(client_cls, method)
+    sdk_method = getattr(client_cls, method, None)
+    if sdk_method is None:
+        raise ValueError(f"{name}: no such method")
+    for param, p in tool.params.items():
+        if param == MCP_OPTIONS:
+            raise ValueError(f"{name}: {MCP_OPTIONS!r} is a reserved parameter name")
+        if p.extended and p.required:
+            raise ValueError(f"{name}: required parameter {param!r} cannot be extended")
+    if tool.builder:
+        return  # the builder owns the SDK call shape
+    sdk_params = inspect.signature(sdk_method).parameters
+    for param in tool.params:
+        if param not in sdk_params:
+            raise ValueError(f"{name}: SDK method has no parameter {param!r}")
+
+
+def _annotation(p: ParamSpec) -> Any:
+    base: Any = Literal[tuple(p.enum)] if p.enum else _PY_TYPES[p.type]
+    constraints: dict[str, Any] = {"description": p.description}
+    if p.minimum is not None:
+        constraints["ge"] = p.minimum
+    if p.maximum is not None:
+        constraints["le"] = p.maximum
+    if p.min_length is not None:
+        constraints["min_length"] = p.min_length
+    if not p.required and p.default is None:
+        base = base | None
+    return Annotated[base, Field(**constraints)]
+
+
+def _options_model(id: str, tool: ToolSpec) -> type[BaseModel] | None:
+    """A typed `mcp_options` object, so the schema shows the LLM exactly what it can ask for."""
+    fields: dict[str, Any] = {}
+    if tool.response.extended_fields:
+        fields["include_fields"] = (
+            list[Literal[tuple(tool.response.extended_fields)]],  # type: ignore[misc]
+            Field(
+                default_factory=list,
+                description=(
+                    "Extra fields to include for each result, in addition to the basic ones."
+                    " Only request what you need."
+                ),
+            ),
+        )
+    extended = {k: p for k, p in tool.params.items() if p.extended}
+    if extended:
+        param_fields: dict[str, Any] = {k: (_annotation(p), p.default) for k, p in extended.items()}
+        fields["extended_params"] = (
+            create_model(f"{id}.extended_params", __config__=_STRICT, **param_fields) | None,
+            Field(default=None, description="Additional optional arguments for this method."),
+        )
+    return create_model(f"{id}.{MCP_OPTIONS}", __config__=_STRICT, **fields) if fields else None
+
+
+def _build_entry(
+    service: str, client_cls: type[globus_sdk.BaseClient], method: str, tool: ToolSpec
+) -> CatalogEntry:
+    validate_tool(client_cls, method, tool)
+    id = entry_id(client_cls, method)
+
+    basic = sorted(
+        ((k, p) for k, p in tool.params.items() if not p.extended),
+        key=lambda kv: not kv[1].required,
+    )
+    fields: dict[str, tuple[Any, Any]] = {
+        k: (_annotation(p), ... if p.required else p.default) for k, p in basic
+    }
+    options = _options_model(id, tool)
+    if options is not None:
+        fields[MCP_OPTIONS] = (
+            Annotated[options | None, Field(description="Optional extra fields and arguments.")],
+            None,
+        )
+
+    builder = None
+    if tool.builder:
+        module_name, _, func_name = tool.builder.partition(":")
+        builder = getattr(importlib.import_module(module_name), func_name)
+
+    return CatalogEntry(
+        id=id,
+        service=service,
+        method=method,
+        client_cls=client_cls,
+        spec=tool,
+        fields=fields,
+        input_model=create_model(id, __config__=_STRICT, **fields),  # type: ignore[call-overload]
+        builder=builder,
+    )
