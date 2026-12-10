@@ -5,9 +5,11 @@ from collections.abc import Callable
 from typing import Any
 
 from mcp.server.mcpserver import Context, MCPServer
+from mcp.server.mcpserver.utilities.func_metadata import ArgModelBase
 from mcp.types import ToolAnnotations
+from pydantic import ConfigDict, model_validator
 
-from globus_sdk_mcp.catalog import CatalogEntry
+from globus_sdk_mcp.catalog import CatalogEntry, unknown_argument_hint
 from globus_sdk_mcp.context import GlobusContext
 from globus_sdk_mcp.core import invoke
 
@@ -53,6 +55,33 @@ def direct_tool(entry: CatalogEntry) -> Callable[..., dict[str, Any]]:
     return run
 
 
+def _strict_arg_model(entry: CatalogEntry, base: type[ArgModelBase]) -> type[ArgModelBase]:
+    """MCP's own argument model silently drops unknown keys. Reject them instead, so a hidden
+    extended parameter passed at the top level is an error and not a no-op."""
+
+    class StrictArgs(base):  # type: ignore[valid-type, misc]
+        model_config = ConfigDict(extra="forbid", arbitrary_types_allowed=True)
+
+        @model_validator(mode="before")
+        @classmethod
+        def _hint_for_extended_params(cls, data: Any) -> Any:
+            if isinstance(data, dict):
+                for key in data:
+                    if hint := unknown_argument_hint(entry, key):
+                        raise ValueError(hint)
+            return data
+
+    return StrictArgs
+
+
+def _make_strict(mcp: MCPServer, entry: CatalogEntry) -> None:
+    tool = mcp._tool_manager.get_tool(mcp_name(entry))
+    if tool is None:  # pragma: no cover - guards against an MCP SDK change
+        raise RuntimeError(f"{mcp_name(entry)} was not registered")
+    tool.fn_metadata.arg_model = _strict_arg_model(entry, tool.fn_metadata.arg_model)
+    tool.parameters["additionalProperties"] = False
+
+
 def register_direct(mcp: MCPServer, catalog: dict[str, CatalogEntry]) -> None:
     for entry in catalog.values():
         if entry.spec.expose == "direct":
@@ -62,3 +91,4 @@ def register_direct(mcp: MCPServer, catalog: dict[str, CatalogEntry]) -> None:
                 description=entry.spec.description,
                 annotations=tool_annotations(entry),
             )
+            _make_strict(mcp, entry)

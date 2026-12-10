@@ -19,21 +19,33 @@ or "shared endpoints" for historical reasons."""
 
 DEFERRED_NOTE = """
 
-Additional methods are available through search_methods, describe_method and the \
-call_<access>_method tools. Search for the method you need first."""
+Additional methods are available through list_methods, describe_method and the \
+call_<access>_method tools. List them first, then describe the one you need."""
+
+
+RESTRICTED_NOTE = """
+
+This server only permits methods up to '{level}' access. Other methods are intentionally \
+unavailable; they cannot be found or enabled from here."""
 
 
 def create_server(services: Iterable[str], policy: Policy | None = None) -> MCPServer:
-    catalog = (policy or Policy()).apply(load_catalog(services))
+    policy = policy or Policy()
+    catalog = policy.apply(load_catalog(services))
+    restricted = policy.max_access != "destructive"
     has_deferred = any(e.spec.expose == "deferred" for e in catalog.values())
     mcp = MCPServer(
         "Globus SDK MCP",
         lifespan=lifespan,
         version=_get_distribution_version("globus-sdk-mcp"),
-        instructions=SERVER_INSTRUCTIONS + (DEFERRED_NOTE if has_deferred else ""),
+        instructions=(
+            SERVER_INSTRUCTIONS
+            + (DEFERRED_NOTE if has_deferred else "")
+            + (RESTRICTED_NOTE.format(level=policy.max_access) if restricted else "")
+        ),
     )
     register_direct(mcp, catalog)
-    register_meta(mcp, catalog)
+    register_meta(mcp, catalog, policy.max_access)
     return mcp
 
 

@@ -44,8 +44,6 @@ class ToolSpec(_Strict):
     access: Access
     # direct: registered as its own MCP tool. deferred: reachable only through the meta-tools.
     expose: Literal["direct", "deferred"] = "deferred"
-    # Extra search terms for the meta-tool search (synonyms the SDK method name doesn't contain).
-    keywords: list[str] = []
     params: dict[str, ParamSpec] = {}
     # Optional "module:function" escape hatch for methods that take rich SDK objects
     # (e.g. TransferData). It receives the validated tool params and returns SDK kwargs.
@@ -54,7 +52,7 @@ class ToolSpec(_Strict):
 
     @property
     def summary(self) -> str:
-        """First sentence of the description, for search results."""
+        """First sentence of the description, for the method list."""
         text = " ".join(self.description.split())
         return text.split(". ")[0].rstrip(".") + "."
 

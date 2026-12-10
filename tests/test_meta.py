@@ -40,7 +40,7 @@ def response(data: dict) -> Mock:
 async def test_meta_tools_registered_for_each_access_level_present(mcp):
     names = {t.name for t in await mcp.list_tools()}
     assert {
-        "search_methods",
+        "list_methods",
         "describe_method",
         "call_read_method",
         "call_write_method",
@@ -72,13 +72,28 @@ async def test_annotations_per_call_tool(mcp):
 
 
 @pytest.mark.anyio
-async def test_search_ranks_by_name_and_filters_by_access(mcp, client):
-    out = await call(mcp, client, "search_methods", {"query": "cancel task"})
-    assert out["results"][0]["method"] == PREFIX + "cancel_task"
-    out = await call(mcp, client, "search_methods", {"query": "delete", "access": "read"})
-    assert out["results"] == []
-    out = await call(mcp, client, "search_methods", {})
-    assert out["total_matches"] == 4  # only deferred methods are searchable
+async def test_list_methods_lists_only_deferred_methods_one_line_each(mcp, client):
+    out = await call(mcp, client, "list_methods", {})
+    assert out["count"] == 4
+    assert out["methods"][0] == (
+        f"{PREFIX}cancel_task [write]: Cancel a Globus Transfer task that has not yet completed."
+    )
+    assert not any("get_task" in m for m in out["methods"])  # direct tools are not listed
+
+
+@pytest.mark.anyio
+async def test_list_methods_filters_by_access_and_client(mcp, client):
+    reads = await call(mcp, client, "list_methods", {"access": "read"})
+    assert [m.split(" ")[0] for m in reads["methods"]] == [PREFIX + "get_endpoint"]
+    none = await call(mcp, client, "list_methods", {"client": "TransferClient", "access": "read"})
+    assert none["count"] == 1
+    with pytest.raises(ToolError, match="Available: TransferClient"):
+        await call(mcp, client, "list_methods", {"client": "NopeClient"})
+
+
+@pytest.mark.anyio
+async def test_unrestricted_list_has_no_restriction_note(mcp, client):
+    assert "note" not in await call(mcp, client, "list_methods", {})
 
 
 @pytest.mark.anyio
@@ -182,15 +197,21 @@ async def test_missing_required_argument_error_includes_schema(mcp, client):
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize(
-    ("query", "expected"),
-    [
-        ("remove files", "submit_delete"),
-        ("create a folder", "operation_mkdir"),
-        ("stop a transfer", "cancel_task"),
-        ("collection details", "get_endpoint"),
-    ],
-)
-async def test_search_finds_methods_by_synonym(mcp, client, query, expected):
-    out = await call(mcp, client, "search_methods", {"query": query})
-    assert out["results"][0]["method"] == PREFIX + expected
+async def test_restricted_server_lists_only_permitted_methods_and_says_why():
+    from globus_sdk_mcp.policy import Policy
+
+    mcp = create_server(["transfer"], Policy(max_access="read"))
+    out = await call(mcp, Mock(), "list_methods", {})
+    assert out["methods"] == [
+        f"{PREFIX}get_endpoint [read]: Get the details of a single Globus Transfer endpoint"
+        " or collection."
+    ]
+    assert "only permits methods up to 'read'" in out["note"]
+
+
+def test_restricted_server_tells_the_model_up_front():
+    from globus_sdk_mcp.policy import Policy
+
+    restricted = create_server(["transfer"], Policy(max_access="read"))
+    assert "only permits methods up to 'read'" in restricted.instructions
+    assert "only permits" not in create_server(["transfer"]).instructions

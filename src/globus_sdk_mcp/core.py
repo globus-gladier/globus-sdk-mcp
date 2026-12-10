@@ -18,6 +18,11 @@ def invoke(ctx: Context[GlobusContext], entry: CatalogEntry, params: BaseModel) 
     client = get_client(ctx, entry.client_cls)
 
     kwargs = {name: getattr(params, name) for name in entry.basic_params}
+    # Extended params are hidden from the schema, but their defaults (e.g. a default sort order)
+    # still apply to every call.
+    kwargs.update(
+        {n: p.default for n, p in entry.spec.params.items() if p.extended and p.default is not None}
+    )
     options = getattr(params, MCP_OPTIONS, None)
     extended_params: BaseModel | None = getattr(options, "extended_params", None)
     if extended_params:
@@ -32,7 +37,14 @@ def invoke(ctx: Context[GlobusContext], entry: CatalogEntry, params: BaseModel) 
     try:
         res = _call_with_consent(getattr(client, entry.method), client, sdk_kwargs)
     except globus_sdk.GlobusAPIError as e:
-        raise ToolError(f"{entry.id} failed: {e}") from e
+        message = f"{entry.id} failed: {e}"
+        if e.http_status == HTTPStatus.UNAUTHORIZED:
+            message += (
+                "\nAuthentication failed (401). The server's Globus credentials are probably"
+                " missing, wrong, or for a different Globus environment; this is a server"
+                " configuration problem, not something to retry."
+            )
+        raise ToolError(message) from e
     return shape_response(res.data, entry.spec.response, extra_fields)
 
 

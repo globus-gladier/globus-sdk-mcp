@@ -21,5 +21,5 @@ class Policy:
 
     def apply(self, catalog: dict[str, CatalogEntry]) -> dict[str, CatalogEntry]:
         """The subset of the catalog this policy permits. Anything removed is never registered,
-        so it can't be called, searched for, or described."""
+        so it can't be called, listed, or described."""
         return {k: e for k, e in catalog.items() if self.allows(e)}

@@ -1,4 +1,4 @@
-"""Meta-tools: search / describe / call for methods that are not registered as direct tools.
+"""Meta-tools: list / describe / call for methods that are not registered as direct tools.
 
 Calls are split by access level (call_read_method, call_write_method, call_destructive_method) so
 MCP clients can approve each level separately, and each tool refuses methods of any other level.
@@ -6,7 +6,6 @@ MCP clients can approve each level separately, and each tool refuses methods of 
 
 import difflib
 import json
-import re
 from typing import Annotated, Any
 
 from mcp.server.mcpserver import Context, MCPServer
@@ -14,7 +13,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import Field, ValidationError
 
-from globus_sdk_mcp.catalog import MCP_OPTIONS, CatalogEntry
+from globus_sdk_mcp.catalog import CatalogEntry, unknown_argument_hint
 from globus_sdk_mcp.context import GlobusContext
 from globus_sdk_mcp.core import invoke
 from globus_sdk_mcp.spec import ACCESS_LEVELS, Access
@@ -26,43 +25,21 @@ _ANNOTATIONS: dict[Access, ToolAnnotations] = {
 }
 
 
-def _stem(token: str) -> str:
-    return token[:-1] if len(token) > 3 and token.endswith("s") else token
-
-
-def _tokens(text: str) -> list[str]:
-    return [_stem(t) for t in re.findall(r"[a-z0-9]+", text.lower())]
-
-
-def _score(entry: CatalogEntry, query: list[str]) -> int:
-    name = _tokens(entry.method)
-    summary = _tokens(entry.spec.summary) + _tokens(" ".join(entry.spec.keywords))
-    rest = _tokens(entry.spec.description) + [t for p in entry.spec.params for t in _tokens(p)]
-    score = 0
-    for q in query:
-        if q in name:
-            score += 3
-        elif any(q in t for t in name):
-            score += 2
-        if q in summary:
-            score += 2
-        if q in rest:
-            score += 1
-    return score
-
-
-def search(
-    entries: list[CatalogEntry], query: str, access: Access | None, limit: int
+def list_methods(
+    entries: list[CatalogEntry], client: str | None, access: Access | None
 ) -> dict[str, Any]:
-    q = _tokens(query)
-    scored = [(_score(e, q) if q else 1, e) for e in entries if access in (None, e.spec.access)]
-    matches = sorted(((s, e) for s, e in scored if s > 0), key=lambda se: (-se[0], se[1].id))
+    """One line per method: `id [access]: summary`. Small enough to read whole."""
+    if client and not any(e.client_cls.__name__ == client for e in entries):
+        clients = sorted({e.client_cls.__name__ for e in entries})
+        raise ToolError(f"Unknown client {client!r}. Available: {', '.join(clients)}.")
+    chosen = [
+        e
+        for e in sorted(entries, key=lambda e: e.id)
+        if client in (None, e.client_cls.__name__) and access in (None, e.spec.access)
+    ]
     return {
-        "total_matches": len(matches),
-        "results": [
-            {"method": e.id, "access": e.spec.access, "summary": e.spec.summary}
-            for _, e in matches[:limit]
-        ],
+        "count": len(chosen),
+        "methods": [f"{e.id} [{e.spec.access}]: {e.spec.summary}" for e in chosen],
     }
 
 
@@ -82,9 +59,8 @@ def _format_validation_error(entry: CatalogEntry, e: ValidationError) -> str:
         loc = ".".join(str(p) for p in err["loc"]) or "arguments"
         msg = err["msg"]
         top = err["loc"][0] if err["loc"] else None
-        param = entry.spec.params.get(str(top))
-        if err["type"] == "extra_forbidden" and len(err["loc"]) == 1 and param and param.extended:
-            msg = f"is an extended parameter; pass it as {MCP_OPTIONS}.extended_params.{top}"
+        if err["type"] == "extra_forbidden" and len(err["loc"]) == 1:
+            msg = unknown_argument_hint(entry, str(top)) or msg
         problems.append(f"{loc}: {msg}")
     return (
         f"Invalid arguments for {entry.id}: {'; '.join(problems)}. "
@@ -100,39 +76,55 @@ def resolve(
     if method in catalog:
         raise ToolError(f"{method} is already available as its own tool; call that tool directly.")
     close = difflib.get_close_matches(method, list(deferred), n=3, cutoff=0.5)
-    hint = f" Did you mean: {', '.join(close)}?" if close else " Use search_methods to find it."
+    hint = (
+        f" Did you mean: {', '.join(close)}?"
+        if close
+        else " Use list_methods to see what is available."
+    )
     raise ToolError(f"Unknown method {method!r}.{hint}")
 
 
-def register_meta(mcp: MCPServer, catalog: dict[str, CatalogEntry]) -> None:
+def register_meta(
+    mcp: MCPServer, catalog: dict[str, CatalogEntry], max_access: Access = "destructive"
+) -> None:
     deferred = {e.id: e for e in catalog.values() if e.spec.expose == "deferred"}
     if not deferred:
         return
     entries = list(deferred.values())
 
-    def search_methods(
-        query: Annotated[
-            str, Field(description="Keywords, e.g. 'cancel task' or 'create folder'.")
-        ] = "",
-        access: Annotated[
-            Access | None, Field(description="Only return methods of this level.")
+    note = (
+        f" This server only permits methods up to '{max_access}' access; methods that need more"
+        " are disabled by server configuration and are not listed or callable."
+        if max_access != "destructive"
+        else ""
+    )
+
+    def list_methods_tool(
+        client: Annotated[
+            str | None, Field(description="Only this client, e.g. 'TransferClient'.")
         ] = None,
-        limit: Annotated[int, Field(ge=1, le=50)] = 10,
+        access: Annotated[
+            Access | None, Field(description="Only methods of this access level.")
+        ] = None,
     ) -> dict[str, Any]:
-        return search(entries, query, access, limit)
+        out = list_methods(entries, client, access)
+        if note:
+            out["note"] = note.strip()
+        return out
 
     mcp.add_tool(
-        search_methods,
+        list_methods_tool,
+        name="list_methods",
         description=(
-            f"Search {len(entries)} additional Globus SDK methods that are not listed as tools."
-            " Returns method ids with a one-line summary and access level (read, write,"
-            " destructive). Follow up with describe_method."
+            f"List the {len(entries)} additional Globus SDK methods that are not listed as"
+            " tools, one line each: id, access level (read, write, destructive) and summary."
+            f" Follow up with describe_method.{note}"
         ),
         annotations=_ANNOTATIONS["read"],
     )
 
     def describe_method(
-        method: Annotated[str, Field(description="A method id from search_methods.")],
+        method: Annotated[str, Field(description="A method id from list_methods.")],
     ) -> dict[str, Any]:
         return describe(resolve(deferred, catalog, method))
 
@@ -140,7 +132,7 @@ def register_meta(mcp: MCPServer, catalog: dict[str, CatalogEntry]) -> None:
         describe_method,
         description=(
             "Get the full description and arguments JSON schema of a method found with"
-            " search_methods, and which call_*_method tool runs it."
+            " list_methods, and which call_*_method tool runs it."
         ),
         annotations=_ANNOTATIONS["read"],
     )
@@ -150,7 +142,7 @@ def register_meta(mcp: MCPServer, catalog: dict[str, CatalogEntry]) -> None:
             _call_tool(level, deferred, catalog),
             name=f"call_{level}_method",
             description=(
-                f"Run a '{level}' method found with search_methods. Only methods whose access"
+                f"Run a '{level}' method found with list_methods. Only methods whose access"
                 f" level is '{level}' are accepted. Check the schema with describe_method first."
             ),
             annotations=_ANNOTATIONS[level],
@@ -161,7 +153,7 @@ def _call_tool(
     level: Access, deferred: dict[str, CatalogEntry], catalog: dict[str, CatalogEntry]
 ) -> Any:
     def call(
-        method: Annotated[str, Field(description="A method id from search_methods.")],
+        method: Annotated[str, Field(description="A method id from list_methods.")],
         arguments: Annotated[
             dict[str, Any] | None, Field(description="Arguments matching describe_method's schema.")
         ] = None,

@@ -50,7 +50,9 @@ tools:
          user_message, network_use]
 
   operation_ls:
-    description: List the contents of a directory on a Globus Transfer collection.
+    description: >-
+      List the contents of a directory on a Globus Transfer collection.
+      Hidden files (dotfiles) are included by default.
     access: read
     expose: direct
     params:
@@ -58,7 +60,7 @@ tools:
       path: {type: string, description: Path to a directory., required: true}
       limit: {type: integer, description: Maximum number of results to return., default: 100, maximum: 100000}
       offset: {type: integer, description: Zero based offset into the result set., default: 0}
-      show_hidden: {type: boolean, description: Include hidden files (dotfiles)., extended: true}
+      show_hidden: {type: boolean, description: "Whether to include hidden files (dotfiles). Hidden files are shown by default; set false to hide them.", extended: true}
       orderby: {type: string, description: "Sort order, e.g. 'name ASC' or 'size DESC'.", extended: true}
       filter: {type: string, description: "Filter string, e.g. 'name:~*.csv'.", extended: true}
       local_user: {type: string, description: Local username to run the listing as (GCSv5 only)., extended: true}
@@ -100,25 +102,30 @@ tools:
       extended_fields: [submission_id, resource, request_id]
 
   get_task:
-    description: Get the status and details of a Globus Transfer task.
+    description: >-
+      Get the status and details of a Globus Transfer task.
+      If it FAILED, the cause is in its events; see task_event_list.
     access: read
     expose: direct
     params:
       task_id: {type: string, description: ID of the task., required: true}
     response:
-      fields: [task_id, status, label, type, request_time, completion_time, nice_status]
+      fields: [task_id, status, label, type, source_endpoint_display_name,
+               destination_endpoint_display_name, request_time, completion_time]
       extended_fields: &task_extended
-        [owner_id, source_endpoint_id, source_endpoint_display_name, destination_endpoint_id,
-         destination_endpoint_display_name, deadline, files, directories, files_skipped,
+        [owner_id, source_endpoint_id, destination_endpoint_id, nice_status, deadline, files, directories, files_skipped,
          files_transferred, bytes_transferred, bytes_checksummed, faults, subtasks_total,
          subtasks_succeeded, subtasks_failed, subtasks_pending, subtasks_retrying,
          subtasks_canceled, subtasks_expired, effective_bytes_per_second, is_paused,
          sync_level, verify_checksum, encrypt_data, delete_destination_extra, recursive_symlinks,
          preserve_timestamp, skip_source_errors, fail_on_quota_errors, command, history_deleted,
-         canceled_by_admin, canceled_by_admin_message]
+         canceled_by_admin, canceled_by_admin_message, nice_status_short_description,
+         nice_status_details]
 
   task_list:
-    description: List the user's Globus Transfer tasks, newest first by default.
+    description: >-
+      List the user's Globus Transfer tasks, newest first by default.
+      A FAILED task's cause is not in this list; use task_event_list for it.
     access: read
     expose: direct
     params:
@@ -127,20 +134,24 @@ tools:
       filter:
         type: string
         description: "Transfer task filter string, e.g. 'status:ACTIVE' or 'type:TRANSFER/status:FAILED'."
-      orderby: {type: string, description: "Sort order, e.g. 'request_time DESC'.", extended: true}
+      orderby: {type: string, description: "Sort order, e.g. 'request_time ASC'. Defaults to newest first.", default: request_time DESC, extended: true}
     response:
       envelope: [limit, offset, total]
-      fields: [task_id, status, label, type, request_time, completion_time, nice_status]
+      fields: [task_id, status, label, type, source_endpoint_display_name,
+               destination_endpoint_display_name, request_time, completion_time]
       extended_fields: *task_extended
 
   task_event_list:
     description: >-
       Get Globus Transfer task events to monitor the status and progress of a task.
-      Events are ordered by time descending (newest first).
+      Events are ordered by time descending (newest first). To find why a task failed,
+      request only error events with errors_only.
     access: read
     expose: direct
+    builder: globus_sdk_mcp.services.transfer.builders:task_events
     params:
       task_id: {type: string, description: ID of the task., required: true}
+      errors_only: {type: boolean, description: Only return error events (is_error true)., extended: true}
       limit: {type: integer, description: Maximum number of results to return., default: 10, maximum: 1000}
       offset: {type: integer, description: Zero based offset into the result set., default: 0}
     response:
@@ -148,10 +159,9 @@ tools:
       fields: [code, is_error, description, details, time]
       extended_fields: [parent_task_id, DATA_TYPE]
 
-  # ---- deferred: reachable only through the meta-tools (search/describe/call_*) ----
+  # ---- deferred: reachable only through the meta-tools (list/describe/call_*) ----
 
   get_endpoint:
-    keywords: [collection, details, info]
     description: Get the details of a single Globus Transfer endpoint or collection.
     access: read
     params:
@@ -161,7 +171,6 @@ tools:
       extended_fields: *endpoint_extended
 
   operation_mkdir:
-    keywords: [create, folder, make, directory]
     description: Create a directory on a Globus Transfer collection.
     access: write
     params:
@@ -172,7 +181,6 @@ tools:
       fields: [code, message]
 
   cancel_task:
-    keywords: [stop, abort, kill]
     description: >-
       Cancel a Globus Transfer task that has not yet completed.
       Files that were already transferred are not removed.
@@ -183,7 +191,6 @@ tools:
       fields: [code, message]
 
   submit_delete:
-    keywords: [remove, erase, rm, unlink]
     description: >-
       Submit a task that deletes a file or directory on a Globus Transfer collection.
       Deleted data cannot be recovered. Use globus_sdk.TransferClient.task_event_list to monitor it.

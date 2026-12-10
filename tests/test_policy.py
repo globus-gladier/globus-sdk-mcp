@@ -16,7 +16,7 @@ async def test_read_only_hides_write_and_destructive_everywhere():
     tools = await names(max_access="read")
     assert PREFIX + "submit_transfer" not in tools  # a direct write tool
     assert {"call_write_method", "call_destructive_method"}.isdisjoint(tools)
-    assert {"call_read_method", "search_methods", PREFIX + "get_task"} <= tools
+    assert {"call_read_method", "list_methods", PREFIX + "get_task"} <= tools
 
 
 @pytest.mark.anyio
@@ -31,6 +31,6 @@ async def test_default_policy_restricts_nothing():
     assert len(await names()) == 11
 
 
-def test_filtered_methods_cannot_be_searched_or_described():
+def test_filtered_methods_cannot_be_listed_or_described():
     catalog = Policy(max_access="read").apply(load_catalog(["transfer"]))
     assert PREFIX + "submit_delete" not in catalog and PREFIX + "get_endpoint" in catalog

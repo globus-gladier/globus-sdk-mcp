@@ -55,3 +55,15 @@ def delete_data(
     )
     data.add_item(path)
     return {"data": data}
+
+
+def task_events(
+    task_id: str,
+    limit: int | None = None,
+    offset: int | None = None,
+    errors_only: bool | None = None,
+) -> dict[str, Any]:
+    kwargs: dict[str, Any] = {"task_id": task_id, "limit": _opt(limit), "offset": _opt(offset)}
+    if errors_only:
+        kwargs["query_params"] = {"filter": "is_error:1"}
+    return kwargs

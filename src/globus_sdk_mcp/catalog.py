@@ -45,6 +45,14 @@ class CatalogEntry:
         return [n for n in self.fields if n != MCP_OPTIONS]
 
 
+def unknown_argument_hint(entry: CatalogEntry, name: str) -> str | None:
+    """If `name` is a hidden extended parameter passed at the top level, say where it belongs."""
+    param = entry.spec.params.get(name)
+    if param and param.extended:
+        return f"{name!r} is an extended parameter; pass it as {MCP_OPTIONS}.extended_params.{name}"
+    return None
+
+
 def entry_id(client_cls: type[globus_sdk.BaseClient], method: str) -> str:
     return f"globus_sdk.{client_cls.__name__}.{method}"
 
@@ -108,6 +116,17 @@ def _annotation(p: ParamSpec) -> Any:
     return Annotated[base, Field(**constraints)]
 
 
+def _options_description(tool: ToolSpec) -> str:
+    parts = []
+    if tool.response.extended_fields:
+        examples = ", ".join(tool.response.extended_fields[:3])
+        parts.append(f"include_fields: extra result fields (e.g. {examples})")
+    extended = [k for k, p in tool.params.items() if p.extended]
+    if extended:
+        parts.append(f"extended_params: extra arguments ({', '.join(extended)})")
+    return "Optional. " + "; ".join(parts) + "."
+
+
 def _options_model(id: str, tool: ToolSpec) -> type[BaseModel] | None:
     """A typed `mcp_options` object, so the schema shows the LLM exactly what it can ask for."""
     fields: dict[str, Any] = {}
@@ -148,7 +167,7 @@ def _build_entry(
     options = _options_model(id, tool)
     if options is not None:
         fields[MCP_OPTIONS] = (
-            Annotated[options | None, Field(description="Optional extra fields and arguments.")],
+            Annotated[options | None, Field(description=_options_description(tool))],
             None,
         )
 

@@ -57,7 +57,7 @@ def test_unset_optional_params_are_omitted():
     client = Mock()
     client.task_list.return_value = response({"limit": 10, "offset": 0, "DATA": []})
     make_tool("task_list", client)(limit=10, offset=0, filter=None)
-    client.task_list.assert_called_once_with(limit=10, offset=0)
+    client.task_list.assert_called_once_with(limit=10, offset=0, orderby="request_time DESC")
 
 
 def test_submit_uses_builder_to_make_transfer_data():
@@ -120,7 +120,7 @@ def test_mcp_options_adds_extended_fields_and_is_not_forwarded_to_sdk():
     options = build_options("task_list", include_fields=["faults", "owner_id"])
     out = fn(limit=10, offset=0, mcp_options=options)
     assert out["data"] == [{"task_id": "t", "status": "ACTIVE", "faults": 2, "owner_id": "u"}]
-    client.task_list.assert_called_once_with(limit=10, offset=0)
+    client.task_list.assert_called_once_with(limit=10, offset=0, orderby="request_time DESC")
 
 
 def build_options(method: str, **kw):
@@ -240,3 +240,59 @@ async def test_deferred_tools_are_not_registered_directly():
 def test_summary_is_first_sentence():
     assert TOOLS["get_task"].summary == "Get the status and details of a Globus Transfer task."
     assert TOOLS["endpoint_search"].summary.endswith("visible to the user.")
+
+
+def test_extended_param_defaults_apply_without_mcp_options():
+    client = Mock()
+    client.task_list.return_value = response({"limit": 10, "offset": 0, "DATA": []})
+    make_tool("task_list", client)(limit=10, offset=0)
+    assert client.task_list.call_args.kwargs["orderby"] == "request_time DESC"
+
+
+def test_explicit_extended_param_overrides_default():
+    client = Mock()
+    client.task_list.return_value = response({"limit": 10, "offset": 0, "DATA": []})
+    options = build_options("task_list", extended_params={"orderby": "request_time ASC"})
+    make_tool("task_list", client)(limit=10, offset=0, mcp_options=options)
+    assert client.task_list.call_args.kwargs["orderby"] == "request_time ASC"
+
+
+def test_401_error_explains_it_is_a_server_credentials_problem():
+    client = Mock()
+
+    class Unauthorized(globus_sdk.GlobusAPIError):
+        def __init__(self):
+            Exception.__init__(self, "401 Unauthorized: Basic auth failed")
+            self.http_status, self.code = 401, "Unauthorized"
+
+    client.get_task.side_effect = Unauthorized()
+    with pytest.raises(ToolError, match="credentials"):
+        make_tool("get_task", client)(task_id="t")
+
+
+@pytest.mark.anyio
+async def test_mcp_options_description_names_its_keys():
+    schema = await _schema("task_list")
+    desc = schema["properties"]["mcp_options"]["description"]
+    assert "include_fields" in desc and "extended_params" in desc and "orderby" in desc
+
+
+def test_errors_only_filters_events_through_query_params():
+    client = Mock()
+    client.task_event_list.return_value = response({"limit": 10, "offset": 0, "DATA": []})
+    options = build_options("task_event_list", extended_params={"errors_only": True})
+    make_tool("task_event_list", client)(task_id="t", limit=10, offset=0, mcp_options=options)
+    assert client.task_event_list.call_args.kwargs["query_params"] == {"filter": "is_error:1"}
+
+
+def test_events_unfiltered_by_default():
+    client = Mock()
+    client.task_event_list.return_value = response({"limit": 10, "offset": 0, "DATA": []})
+    make_tool("task_event_list", client)(task_id="t", limit=10, offset=0)
+    assert "query_params" not in client.task_event_list.call_args.kwargs
+
+
+def test_task_defaults_include_endpoint_names_and_not_nice_status():
+    fields = TOOLS["get_task"].response.fields
+    assert "source_endpoint_display_name" in fields and "nice_status" not in fields
+    assert "nice_status" in TOOLS["get_task"].response.extended_fields
