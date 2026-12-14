@@ -5,6 +5,7 @@ The catalog knows nothing about MCP. Adapters (see adapters.py) decide how entri
 
 import importlib
 import inspect
+import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
@@ -83,6 +84,30 @@ def _client_class(spec: ServiceSpec) -> type[globus_sdk.BaseClient]:
     return cls
 
 
+_PATH_NAME = re.compile(r"(^|_)paths?$")
+
+
+def _check_resources(name: str, tool: ToolSpec) -> None:
+    """Every path parameter must say what it is relative to and how it is used. Otherwise a new
+    tool's paths would silently escape the warden's path rules."""
+
+    def check(param: str, p: ParamSpec) -> None:
+        if p.type == "string" and _PATH_NAME.search(param) and p.resource is None:
+            raise ValueError(f"{name}: path parameter {param!r} needs a 'resource' declaration")
+        if p.resource is None:
+            return
+        if p.type != "string":
+            raise ValueError(f"{name}: {param!r}: only string parameters can be resources")
+        for ref, kind in ((p.resource.collection, "string"), (p.resource.globs, "boolean")):
+            if ref is not None and getattr(tool.params.get(ref), "type", None) != kind:
+                raise ValueError(f"{name}: {param!r}: {ref!r} must be a top-level {kind} parameter")
+
+    for param, p in tool.params.items():
+        check(param, p)
+        for item, ip in (p.items or {}).items():
+            check(item, ip)
+
+
 def validate_tool(client_cls: type[globus_sdk.BaseClient], method: str, tool: ToolSpec) -> None:
     """Fail fast if the YAML has drifted from the installed SDK."""
     name = entry_id(client_cls, method)
@@ -94,6 +119,7 @@ def validate_tool(client_cls: type[globus_sdk.BaseClient], method: str, tool: To
             raise ValueError(f"{name}: {MCP_OPTIONS!r} is a reserved parameter name")
         if p.extended and p.required:
             raise ValueError(f"{name}: required parameter {param!r} cannot be extended")
+    _check_resources(name, tool)
     if tool.builder:
         return  # the builder owns the SDK call shape
     sdk_params = inspect.signature(sdk_method).parameters
@@ -102,8 +128,22 @@ def validate_tool(client_cls: type[globus_sdk.BaseClient], method: str, tool: To
             raise ValueError(f"{name}: SDK method has no parameter {param!r}")
 
 
-def _annotation(p: ParamSpec) -> Any:
-    base: Any = Literal[tuple(p.enum)] if p.enum else _PY_TYPES[p.type]
+def _item_model(name: str, p: ParamSpec) -> type[BaseModel]:
+    """The model for one object of an `array` parameter, built from its `items` fields."""
+    assert p.items is not None
+    fields = {
+        k: (_annotation(item, k), ... if item.required else item.default)
+        for k, item in sorted(p.items.items(), key=lambda kv: not kv[1].required)
+    }
+    return create_model(f"{name}_item", __config__=_STRICT, **fields)  # type: ignore[call-overload,no-any-return]
+
+
+def _annotation(p: ParamSpec, name: str) -> Any:
+    base: Any
+    if p.type == "array":
+        base = list[_item_model(name, p)]  # type: ignore[misc]
+    else:
+        base = Literal[tuple(p.enum)] if p.enum else _PY_TYPES[p.type]
     constraints: dict[str, Any] = {"description": p.description}
     if p.minimum is not None:
         constraints["ge"] = p.minimum
@@ -111,6 +151,8 @@ def _annotation(p: ParamSpec) -> Any:
         constraints["le"] = p.maximum
     if p.min_length is not None:
         constraints["min_length"] = p.min_length
+    if p.max_length is not None:
+        constraints["max_length"] = p.max_length
     if not p.required and p.default is None:
         base = base | None
     return Annotated[base, Field(**constraints)]
@@ -143,7 +185,9 @@ def _options_model(id: str, tool: ToolSpec) -> type[BaseModel] | None:
         )
     extended = {k: p for k, p in tool.params.items() if p.extended}
     if extended:
-        param_fields: dict[str, Any] = {k: (_annotation(p), p.default) for k, p in extended.items()}
+        param_fields: dict[str, Any] = {
+            k: (_annotation(p, k), p.default) for k, p in extended.items()
+        }
         fields["extended_params"] = (
             create_model(f"{id}.extended_params", __config__=_STRICT, **param_fields) | None,
             Field(default=None, description="Additional optional arguments for this method."),
@@ -162,7 +206,7 @@ def _build_entry(
         key=lambda kv: not kv[1].required,
     )
     fields: dict[str, tuple[Any, Any]] = {
-        k: (_annotation(p), ... if p.required else p.default) for k, p in basic
+        k: (_annotation(p, k), ... if p.required else p.default) for k, p in basic
     }
     options = _options_model(id, tool)
     if options is not None:

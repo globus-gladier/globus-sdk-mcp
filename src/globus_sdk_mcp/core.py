@@ -13,11 +13,19 @@ from globus_sdk_mcp.context import GlobusContext, get_client
 from globus_sdk_mcp.spec import ResponseSpec
 
 
-def invoke(ctx: Context[GlobusContext], entry: CatalogEntry, params: BaseModel) -> dict[str, Any]:
-    """Call the SDK method for `entry` with already-validated `params` (an entry.input_model)."""
-    client = get_client(ctx, entry.client_cls)
+def _plain(value: Any) -> Any:
+    """Nested objects (such as array items) as plain dicts, with unset fields dropped."""
+    if isinstance(value, BaseModel):
+        return value.model_dump(exclude_none=True)
+    if isinstance(value, list):
+        return [_plain(v) for v in value]
+    return value
 
-    kwargs = {name: getattr(params, name) for name in entry.basic_params}
+
+def call_arguments(entry: CatalogEntry, params: BaseModel) -> tuple[dict[str, Any], list[str]]:
+    """The arguments a call will really use (basic params, extended defaults, and any extended
+    params the model passed), plus the extra response fields it asked for."""
+    kwargs = {name: _plain(getattr(params, name)) for name in entry.basic_params}
     # Extended params are hidden from the schema, but their defaults (e.g. a default sort order)
     # still apply to every call.
     kwargs.update(
@@ -28,6 +36,13 @@ def invoke(ctx: Context[GlobusContext], entry: CatalogEntry, params: BaseModel) 
     if extended_params:
         kwargs.update(extended_params.model_dump(exclude_none=True))
     extra_fields: list[str] = getattr(options, "include_fields", [])
+    return kwargs, extra_fields
+
+
+def invoke(ctx: Context[GlobusContext], entry: CatalogEntry, params: BaseModel) -> dict[str, Any]:
+    """Call the SDK method for `entry` with already-validated `params` (an entry.input_model)."""
+    client = get_client(ctx, entry.client_cls)
+    kwargs, extra_fields = call_arguments(entry, params)
 
     if entry.builder:
         sdk_kwargs = entry.builder(**kwargs)

@@ -18,6 +18,16 @@ from globus_sdk_mcp.context import GlobusContext
 from globus_sdk_mcp.core import invoke
 from globus_sdk_mcp.spec import ACCESS_LEVELS, Access
 
+LIST_TOOL = "list_methods"
+DESCRIBE_TOOL = "describe_method"
+
+
+def call_tool_name(level: str) -> str:
+    """Name of the meta tool that runs methods of one access level. The warden resolver
+    uses this too, so what is registered and what is guarded cannot drift apart."""
+    return f"call_{level}_method"
+
+
 _ANNOTATIONS: dict[Access, ToolAnnotations] = {
     "read": ToolAnnotations(read_only_hint=True),
     "write": ToolAnnotations(read_only_hint=False, destructive_hint=False),
@@ -47,7 +57,7 @@ def describe(entry: CatalogEntry) -> dict[str, Any]:
     return {
         "method": entry.id,
         "access": entry.spec.access,
-        "call_with": f"call_{entry.spec.access}_method",
+        "call_with": call_tool_name(entry.spec.access),
         "description": entry.spec.description,
         "arguments_schema": entry.input_model.model_json_schema(),
     }
@@ -85,7 +95,9 @@ def resolve(
 
 
 def register_meta(
-    mcp: MCPServer, catalog: dict[str, CatalogEntry], max_access: Access = "destructive"
+    mcp: MCPServer,
+    catalog: dict[str, CatalogEntry],
+    max_access: Access = "destructive",
 ) -> None:
     deferred = {e.id: e for e in catalog.values() if e.spec.expose == "deferred"}
     if not deferred:
@@ -114,7 +126,7 @@ def register_meta(
 
     mcp.add_tool(
         list_methods_tool,
-        name="list_methods",
+        name=LIST_TOOL,
         description=(
             f"List the {len(entries)} additional Globus SDK methods that are not listed as"
             " tools, one line each: id, access level (read, write, destructive) and summary."
@@ -130,6 +142,7 @@ def register_meta(
 
     mcp.add_tool(
         describe_method,
+        name=DESCRIBE_TOOL,
         description=(
             "Get the full description and arguments JSON schema of a method found with"
             " list_methods, and which call_*_method tool runs it."
@@ -140,7 +153,7 @@ def register_meta(
     for level in (a for a in ACCESS_LEVELS if any(e.spec.access == a for e in entries)):
         mcp.add_tool(
             _call_tool(level, deferred, catalog),
-            name=f"call_{level}_method",
+            name=call_tool_name(level),
             description=(
                 f"Run a '{level}' method found with list_methods. Only methods whose access"
                 f" level is '{level}' are accepted. Check the schema with describe_method first."
@@ -162,14 +175,13 @@ def _call_tool(
     ) -> dict[str, Any]:
         entry = resolve(deferred, catalog, method)
         if entry.spec.access != level:
-            raise ToolError(
-                f"{entry.id} has access '{entry.spec.access}'; use call_{entry.spec.access}_method."
-            )
+            correct = call_tool_name(entry.spec.access)
+            raise ToolError(f"{entry.id} has access '{entry.spec.access}'; use {correct}.")
         try:
             params = entry.input_model.model_validate(arguments or {})
         except ValidationError as e:
             raise ToolError(_format_validation_error(entry, e)) from e
         return invoke(ctx, entry, params)
 
-    call.__name__ = f"call_{level}_method"
+    call.__name__ = call_tool_name(level)
     return call
