@@ -64,10 +64,9 @@ def test_submit_uses_builder_to_make_transfer_data():
     client = Mock()
     client.submit_transfer.return_value = response({"task_id": "t1", "code": "Accepted"})
     out = make_tool("submit_transfer", client)(
-        source_collection_id="s",
-        destination_collection_id="d",
-        source_path="/a",
-        destination_path="/b",
+        source_endpoint="s",
+        destination_endpoint="d",
+        DATA=[{"source_path": "/a", "destination_path": "/b"}],
         label="x",
     )
     (data,) = client.submit_transfer.call_args.kwargs.values()
@@ -179,22 +178,22 @@ def test_extended_params_reach_the_builder():
     client = Mock()
     client.submit_transfer.return_value = response({"task_id": "t1"})
     options = build_options(
-        "submit_transfer", extended_params={"sync_level": "checksum", "recursive": True}
+        "submit_transfer", extended_params={"sync_level": 3, "verify_checksum": True}
     )
     make_tool("submit_transfer", client)(
-        source_collection_id="s",
-        destination_collection_id="d",
-        source_path="/a",
-        destination_path="/b",
+        source_endpoint="s",
+        destination_endpoint="d",
+        DATA=[{"source_path": "/a", "destination_path": "/b", "recursive": True}],
         mcp_options=options,
     )
     data = client.submit_transfer.call_args.kwargs["data"]
-    assert data["sync_level"] == 3 and data["DATA"][0]["recursive"] is True
+    assert data["sync_level"] == 3 and data["verify_checksum"] is True
+    assert data["DATA"][0]["recursive"] is True
 
 
 def test_invalid_extended_param_rejected():
     with pytest.raises(ValueError):
-        build_options("submit_transfer", extended_params={"sync_level": "bogus"})
+        build_options("submit_transfer", extended_params={"sync_level": 9})
 
 
 def test_required_param_cannot_be_extended():
@@ -296,3 +295,97 @@ def test_task_defaults_include_endpoint_names_and_not_nice_status():
     fields = TOOLS["get_task"].response.fields
     assert "source_endpoint_display_name" in fields and "nice_status" not in fields
     assert "nice_status" in TOOLS["get_task"].response.extended_fields
+
+
+def test_submit_builds_the_action_provider_document():
+    client = Mock()
+    client.submit_transfer.return_value = response({"task_id": "t1"})
+    options = build_options(
+        "submit_transfer",
+        extended_params={
+            "filter_rules": [
+                {"method": "include", "type": "file", "name": "*.txt"},
+                {"method": "exclude", "type": "file", "name": "*"},
+            ],
+            "store_base_path_info": True,
+            "skip_source_errors": True,
+            "deadline": "2030-01-01T00:00:00+00:00",
+        },
+    )
+    make_tool("submit_transfer", client)(
+        source_endpoint="s",
+        destination_endpoint="d",
+        DATA=[
+            {"source_path": "/dir/", "destination_path": "/out/", "recursive": True},
+            {"source_path": "/f", "destination_path": "/g", "external_checksum": "abc"},
+        ],
+        mcp_options=options,
+    )
+    doc = dict(client.submit_transfer.call_args.kwargs["data"])
+    assert doc["DATA_TYPE"] == "transfer"
+    assert (doc["source_endpoint"], doc["destination_endpoint"]) == ("s", "d")
+    first, second = doc["DATA"]
+    assert first["recursive"] is True and second["external_checksum"] == "abc"
+    assert doc["filter_rules"][0] == {
+        "DATA_TYPE": "filter_rule",
+        "method": "include",
+        "type": "file",
+        "name": "*.txt",
+    }
+    assert doc["store_base_path_info"] is True and doc["skip_source_errors"] is True
+
+
+def test_submit_schema_rejects_bad_input():
+    model = entry("submit_transfer").input_model
+    ok = {"source_endpoint": "s", "destination_endpoint": "d"}
+    item = {"source_path": "/a", "destination_path": "/b"}
+    model(**ok, DATA=[item])
+    for bad in ([], [{"source_path": "/a"}], [{**item, "bogus": 1}]):
+        with pytest.raises(ValueError):
+            model(**ok, DATA=bad)  # empty, missing destination_path, unknown field
+    with pytest.raises(ValueError):  # the old flat shape is gone
+        model(**ok, source_path="/a", destination_path="/b")
+
+
+def test_filter_rules_are_validated_and_limited():
+    for bad in ([{"method": "maybe"}], [{"method": "exclude", "type": "link"}]):
+        with pytest.raises(ValueError):
+            build_options("submit_transfer", extended_params={"filter_rules": bad})
+    too_many = [{"method": "exclude", "name": "x"}] * 21
+    with pytest.raises(ValueError):
+        build_options("submit_transfer", extended_params={"filter_rules": too_many})
+
+
+def test_array_params_need_items_and_only_arrays_have_them():
+    from pydantic import ValidationError
+
+    from globus_sdk_mcp.spec import ParamSpec
+
+    with pytest.raises(ValidationError, match="items"):
+        ParamSpec(type="array", description="x")
+    with pytest.raises(ValidationError, match="items"):
+        ParamSpec(type="string", description="x", items={})
+
+
+def test_delete_builds_the_action_provider_document():
+    client = Mock()
+    client.submit_delete.return_value = response({"task_id": "t1"})
+    options = build_options(
+        "submit_delete",
+        extended_params={"recursive": True, "ignore_missing": True, "store_base_path_info": True},
+    )
+    make_tool("submit_delete", client)(
+        endpoint="e", DATA=[{"path": "dir/"}, {"path": "file.txt"}], mcp_options=options
+    )
+    doc = dict(client.submit_delete.call_args.kwargs["data"])
+    assert doc["DATA_TYPE"] == "delete" and doc["endpoint"] == "e"
+    assert [i["path"] for i in doc["DATA"]] == ["dir/", "file.txt"]
+    assert doc["recursive"] is True and doc["store_base_path_info"] is True
+
+
+def test_delete_schema_rejects_the_old_flat_shape():
+    model = entry("submit_delete").input_model
+    model(endpoint="e", DATA=[{"path": "/x"}])
+    for bad in ({"endpoint": "e", "DATA": []}, {"endpoint_id": "e", "path": "/x"}):
+        with pytest.raises(ValueError):
+            model(**bad)

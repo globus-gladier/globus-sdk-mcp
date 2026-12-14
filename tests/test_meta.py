@@ -101,8 +101,8 @@ async def test_describe_returns_schema_and_call_tool(mcp, client):
     out = await call(mcp, client, "describe_method", {"method": PREFIX + "submit_delete"})
     assert out["call_with"] == "call_destructive_method"
     assert set(out["arguments_schema"]["properties"]) == {
-        "endpoint_id",
-        "path",
+        "endpoint",
+        "DATA",
         "label",
         "mcp_options",
     }
@@ -131,15 +131,16 @@ async def test_destructive_call_builds_delete_data_with_extended_params(mcp, cli
         {
             "method": PREFIX + "submit_delete",
             "arguments": {
-                "endpoint_id": "e",
-                "path": "/old",
+                "endpoint": "e",
+                "DATA": [{"path": "/old"}, {"path": "/older"}],
                 "mcp_options": {"extended_params": {"recursive": True}},
             },
         },
     )
     data = client.submit_delete.call_args.kwargs["data"]
     assert isinstance(data, globus_sdk.DeleteData)
-    assert data["DATA"][0]["path"] == "/old" and data["recursive"] is True
+    assert [i["path"] for i in data["DATA"]] == ["/old", "/older"]
+    assert data["recursive"] is True
     assert out == {"task_id": "t", "code": "Accepted"}
 
 
@@ -181,7 +182,7 @@ async def test_extended_param_at_top_level_gets_a_helpful_error(mcp, client):
             "call_destructive_method",
             {
                 "method": PREFIX + "submit_delete",
-                "arguments": {"endpoint_id": "e", "path": "/x", "recursive": True},
+                "arguments": {"endpoint": "e", "DATA": [{"path": "/x"}], "recursive": True},
             },
         )
     assert client.method_calls == []

@@ -57,7 +57,7 @@ tools:
     expose: direct
     params:
       endpoint_id: {type: string, description: ID of the collection (or endpoint) to list., required: true}
-      path: {type: string, description: Path to a directory., required: true}
+      path: {type: string, description: Path to a directory., required: true, resource: {collection: endpoint_id, access: read}}
       limit: {type: integer, description: Maximum number of results to return., default: 100, maximum: 100000}
       offset: {type: integer, description: Zero based offset into the result set., default: 0}
       show_hidden: {type: boolean, description: "Whether to include hidden files (dotfiles). Hidden files are shown by default; set false to hide them.", extended: true}
@@ -71,32 +71,75 @@ tools:
 
   submit_transfer:
     description: >-
-      Submit a transfer task between two Globus Transfer collections.
+      Submit a transfer task between two Globus collections. The input mirrors the Globus
+      Transfer action provider (and the Transfer API's transfer document): source_endpoint,
+      destination_endpoint and DATA, a list of items to transfer. ("endpoint" is the API's
+      legacy word for a collection.)
       Use globus_sdk.TransferClient.task_event_list to monitor the task's progress.
     access: write
     expose: direct
     builder: globus_sdk_mcp.services.transfer.builders:transfer_data
     params:
-      source_collection_id: {type: string, description: ID of the source collection., required: true}
-      destination_collection_id: {type: string, description: ID of the destination collection., required: true}
-      source_path: {type: string, description: Path to the source directory or file., required: true}
-      destination_path: {type: string, description: Path to the destination directory or file., required: true}
-      label: {type: string, description: Label for the transfer task., default: Globus SDK MCP Transfer}
-      recursive: {type: boolean, description: Transfer a directory recursively (required when the source is a directory)., extended: true}
-      sync_level:
-        type: string
+      source_endpoint: {type: string, description: ID of the collection to transfer data from., required: true}
+      destination_endpoint: {type: string, description: ID of the collection to transfer data to., required: true}
+      DATA:
+        type: array
         description: >-
-          Skip files already present at the destination: exists (same path), size, mtime,
-          or checksum (most thorough).
-        enum: [exists, size, mtime, checksum]
+          One or more items to transfer. A directory is copied into destination_path
+          recursively; a file is copied to destination_path as the full destination file path.
+        required: true
+        min_length: 1
+        items:
+          source_path: {type: string, description: Path of the source file or directory., required: true, resource: {collection: source_endpoint, access: read}}
+          destination_path: {type: string, description: Path of the destination file or directory., required: true, resource: {collection: destination_endpoint, access: write}}
+          recursive:
+            type: boolean
+            description: >-
+              true for a directory, false for a file. If unset, the type is discovered when the
+              task runs.
+          external_checksum: {type: string, description: "Checksum of the source file, to validate its integrity (MD5 unless checksum_algorithm is set). Files only."}
+          checksum_algorithm: {type: string, description: Algorithm of external_checksum.}
+      label: {type: string, description: "Label for the task (max 128 characters).", default: Globus SDK MCP Transfer}
+      sync_level:
+        type: integer
+        description: >-
+          Copy only files that are new or changed. 0: files missing at the destination;
+          1: also files whose size differs; 2: also files older at the destination;
+          3: also files whose checksums differ. Omit to copy everything.
+        minimum: 0
+        maximum: 3
         extended: true
-      verify_checksum: {type: boolean, description: Verify file integrity with checksums after transfer., extended: true}
-      preserve_timestamp: {type: boolean, description: Preserve file modification times., extended: true}
-      encrypt_data: {type: boolean, description: Encrypt data in transit between the collections., extended: true}
+      verify_checksum: {type: boolean, description: "After transfer, verify source and destination checksums and retry until they match. Default false.", extended: true}
+      preserve_timestamp: {type: boolean, description: "Preserve file modification times. Default false.", extended: true}
+      encrypt_data: {type: boolean, description: "Encrypt the data channel. Default false.", extended: true}
       delete_destination_extra:
         type: boolean
-        description: DESTRUCTIVE. Delete files at the destination that do not exist at the source.
+        description: >-
+          DESTRUCTIVE. Delete files at the destination that are missing from the source or are
+          of a different type. Only applies to recursive directory transfers. Default false.
         extended: true
+      skip_source_errors: {type: boolean, description: "Skip source files or directories that hit PERMISSION_DENIED, FILE_NOT_FOUND or AMBIGUOUS_PATH errors.", extended: true}
+      fail_on_quota_errors: {type: boolean, description: Cancel the task if QUOTA_EXCEEDED errors are hit., extended: true}
+      filter_rules:
+        type: array
+        description: >-
+          Up to 20 rules deciding what a recursive directory transfer includes. They are matched
+          in order, the first match wins, and items matching none are included. To transfer only
+          *.txt files: include name "*.txt" (type file), then exclude name "*" (type file).
+        max_length: 20
+        extended: true
+        items:
+          method: {type: string, description: Whether items that match are transferred or skipped., enum: [include, exclude], required: true}
+          type: {type: string, description: "Apply only to files or directories (excluding a directory excludes its contents). Omit for both.", enum: [file, dir]}
+          name: {type: string, description: "Unix-style pattern for the item name (* ? [] [!]). May be omitted for type file when last_modified_min or last_modified_max is set."}
+          last_modified_min: {type: string, description: "Files modified on or after this time, as 'YYYY-MM-DD HH:MM:SS+00:00' (UTC). type must be file."}
+          last_modified_max: {type: string, description: "Files modified on or before this time, as 'YYYY-MM-DD HH:MM:SS+00:00' (UTC). type must be file."}
+      deadline: {type: string, description: "ISO 8601 datetime after which the task is cancelled if incomplete. Default: no deadline while it makes progress.", extended: true}
+      notify_on_succeeded: {type: boolean, description: "Email the user when the task succeeds. Default true.", extended: true}
+      notify_on_failed: {type: boolean, description: "Email the user when the task fails. Default true.", extended: true}
+      store_base_path_info: {type: boolean, description: "Store the parent directories of the first item with the task so they show in its details. Default false.", extended: true}
+      source_local_user: {type: string, description: Local account to map to on the source (Globus Connect Server v5 mapped collections only)., extended: true}
+      destination_local_user: {type: string, description: Local account to map to on the destination (Globus Connect Server v5 mapped collections only)., extended: true}
     response:
       fields: [task_id, code, message]
       extended_fields: [submission_id, resource, request_id]
@@ -175,7 +218,7 @@ tools:
     access: write
     params:
       endpoint_id: {type: string, description: ID of the collection., required: true}
-      path: {type: string, description: Path of the directory to create., required: true}
+      path: {type: string, description: Path of the directory to create., required: true, resource: {collection: endpoint_id, access: write}}
       local_user: {type: string, description: Local username to act as (GCSv5 only)., extended: true}
     response:
       fields: [code, message]
@@ -192,16 +235,29 @@ tools:
 
   submit_delete:
     description: >-
-      Submit a task that deletes a file or directory on a Globus Transfer collection.
+      Submit a task that deletes files and directories on a Globus collection. The input mirrors
+      the Globus Transfer delete action provider: endpoint, and DATA, a list of {path} items.
       Deleted data cannot be recovered. Use globus_sdk.TransferClient.task_event_list to monitor it.
     access: destructive
     builder: globus_sdk_mcp.services.transfer.builders:delete_data
     params:
-      endpoint_id: {type: string, description: ID of the collection to delete from., required: true}
-      path: {type: string, description: Path of the file or directory to delete., required: true}
-      label: {type: string, description: Label for the delete task., default: Globus SDK MCP Delete}
-      recursive: {type: boolean, description: Delete a directory and everything in it (required for non-empty directories)., extended: true}
-      ignore_missing: {type: boolean, description: Do not fail if the path does not exist., extended: true}
+      endpoint: {type: string, description: ID of the collection to delete data on., required: true}
+      DATA:
+        type: array
+        description: One or more files or directories to delete. Symlinks are deleted, never followed.
+        required: true
+        min_length: 1
+        items:
+          path: {type: string, description: Path of the file or directory to delete., required: true, resource: {collection: endpoint, access: write, globs: interpret_globs}}
+      label: {type: string, description: "Label for the task (max 128 characters).", default: Globus SDK MCP Delete}
+      recursive: {type: boolean, description: "Delete directories and their contents. Required if any path is a directory. Default false.", extended: true}
+      ignore_missing: {type: boolean, description: "Do not fail if a path does not exist. Default false.", extended: true}
+      interpret_globs: {type: boolean, description: "Treat * ? [] in paths as wildcards (a DESTRUCTIVE way to match many items). Default false.", extended: true}
+      deadline: {type: string, description: "ISO 8601 datetime after which the task is cancelled if incomplete. Default: 24 hours after submission.", extended: true}
+      notify_on_succeeded: {type: boolean, description: "Email the user when the task succeeds. Default true.", extended: true}
+      notify_on_failed: {type: boolean, description: "Email the user when the task fails. Default true.", extended: true}
+      store_base_path_info: {type: boolean, description: "Store the parent directory of the first path with the task so it shows in its details. Default false.", extended: true}
+      local_user: {type: string, description: Local account to map to (Globus Connect Server v5 mapped collections only)., extended: true}
     response:
       fields: [task_id, code, message]
       extended_fields: [submission_id, resource, request_id]
