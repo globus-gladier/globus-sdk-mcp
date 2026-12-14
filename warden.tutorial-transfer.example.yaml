@@ -1,0 +1,39 @@
+# Transfers from Globus Tutorial Collection 1 to Globus Tutorial Collection 2, and nothing else.
+# Run with: globus-sdk-mcp --warden warden.tutorial-transfer.example.yaml
+#
+# Collection ids (check them with get_endpoint if you want to be sure):
+#   Globus Tutorial Collection 1  6c54cade-bde5-45c1-bdea-f4bd71dba2cc
+#   Globus Tutorial Collection 2  31ce9ba0-176d-45a5-add3-f37d233ba47d
+#
+# Home directories are written "/~/" in Globus. The warden never expands it, so the model has to
+# use "/~/..." paths, and a path spelled out as "/home/<user>/..." is refused.
+
+allow:                         # only these tools exist for the model
+  - tools:
+      - globus_sdk.TransferClient.operation_ls      # browse the source
+      - globus_sdk.TransferClient.submit_transfer
+      - globus_sdk.TransferClient.get_task          # follow the transfer
+      - globus_sdk.TransferClient.task_list
+      - globus_sdk.TransferClient.task_event_list
+
+max_access: write              # no delete can ever run
+
+resources:                     # every collection the server may touch must be listed here
+  - collection: 6c54cade-bde5-45c1-bdea-f4bd71dba2cc    # Tutorial Collection 1: read only
+    read: ["/share/", "/~/"]
+  - collection: 31ce9ba0-176d-45a5-add3-f37d233ba47d    # Tutorial Collection 2: write to one folder
+    write: ["/~/mcp_testing/"]
+    # To let the model list that folder to check the result, also add:
+    # read: ["/~/mcp_testing/"]
+
+rate_limits:
+  - tools: ["*"]
+    limit: 60
+    per: 60
+  - access: [write]
+    limit: 5
+    per: 60
+
+audit:
+  file: globus-sdk-mcp.audit.jsonl
+  include_arguments: true
