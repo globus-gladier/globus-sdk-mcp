@@ -1,0 +1,175 @@
+client: SearchClient
+
+# Same conventions as services/transfer/tools.yaml. Every parameter holding an index id declares
+# `index: read | write` (deleting entries counts as writing), so the warden's index rules apply;
+# the server refuses to start if one is missing.
+#
+# Not exposed: creating, updating, reopening or deleting indices, and managing roles.
+#
+# Not limited by index rules: index_list (it lists what the identity can see) and get_task (it
+# takes a task id, not an index id; it shows an ingest or delete task's status, not index content).
+
+tools:
+  index_list:
+    description: >-
+      List the Globus Search indices the user has a role on, with their ids. Use filter_roles to
+      narrow to indices the user owns, administers or can write to.
+    access: read
+    expose: direct
+    params:
+      filter_roles:
+        type: string
+        description: Comma-separated roles the user must have on an index, from owner, admin and writer.
+    response:
+      items: index_list
+      fields: [id, display_name, description, status, permissions]
+      extended_fields: [num_subjects, num_entries, size_in_mb, max_size_in_mb, creation_date, is_trial, subscription_id]
+
+  get_index:
+    description: Get one Globus Search index's display name, description, status and size.
+    access: read
+    expose: direct
+    params:
+      index_id: {type: string, description: ID of the index., required: true, index: read}
+    response:
+      fields: [id, display_name, description, status, num_subjects, num_entries]
+      extended_fields: [size_in_mb, max_size_in_mb, creation_date, is_trial, subscription_id, permissions]
+
+  search:
+    description: >-
+      Search an index with a query string. Results are subjects, each with its entries and their
+      content, ranked by relevance. Page with offset and limit. For filters, facets or sorting use
+      post_search; to read everything in an index use scroll.
+    access: read
+    expose: direct
+    params:
+      index_id: {type: string, description: ID of the index to search., required: true, index: read}
+      q: {type: string, description: The query string., required: true}
+      limit: {type: integer, description: Maximum subjects to return., minimum: 1, maximum: 100}
+      offset: {type: integer, description: "How many results to skip, for paging.", minimum: 0}
+      advanced: {type: boolean, description: Use the advanced query syntax. An invalid query is then an error., extended: true}
+    response:
+      items: gmeta
+      envelope: [total, count, offset, has_next_page]
+      fields: [subject, entries]
+
+  post_search:
+    description: >-
+      Search an index with a structured query document: q, filters, facets, sort, boosts, limit and
+      offset. Use this when search's query string isn't enough. Results are subjects with their
+      entries, plus any facet_results.
+    access: read
+    expose: direct
+    params:
+      index_id: {type: string, description: ID of the index to search., required: true, index: read}
+      data: {type: object, description: "The query document, e.g. {\"q\": \"*\", \"filters\": [...], \"facets\": [...], \"limit\": 10}.", required: true}
+    response:
+      items: gmeta
+      envelope: [total, count, offset, has_next_page, facet_results]
+      fields: [subject, entries]
+
+  scroll:
+    description: >-
+      Read through an index in pages with a marker, for result sets too large to page with offset.
+      The first call has no marker; pass the marker from each response to get the next page.
+    access: read
+    expose: deferred
+    params:
+      index_id: {type: string, description: ID of the index., required: true, index: read}
+      data: {type: object, description: "The scroll query, e.g. {\"q\": \"*\", \"limit\": 100}.", required: true}
+      marker: {type: string, description: "Marker from the previous response, to get the next page."}
+    response:
+      items: gmeta
+      envelope: [total, count, has_next_page, marker]
+      fields: [subject, entries]
+
+  get_subject:
+    description: Get all the entries of one subject in an index, if the user may see them.
+    access: read
+    expose: deferred
+    params:
+      index_id: {type: string, description: ID of the index., required: true, index: read}
+      subject: {type: string, description: "The subject, usually a URL or other unique identifier.", required: true}
+
+  get_entry:
+    description: Get one entry of a subject in an index. Without entry_id, the entry with no id.
+    access: read
+    expose: deferred
+    params:
+      index_id: {type: string, description: ID of the index., required: true, index: read}
+      subject: {type: string, description: The subject the entry belongs to., required: true}
+      entry_id: {type: string, description: "The entry's id, if it has one."}
+
+  get_task:
+    description: Get the status of a Search task, such as an ingest or a delete, by its task_id.
+    access: read
+    expose: deferred
+    params:
+      task_id: {type: string, description: "ID of the task, as returned by ingest or a delete.", required: true}
+
+  get_task_list:
+    description: List the recent Search tasks (ingests and deletes) on an index, with their states.
+    access: read
+    expose: deferred
+    params:
+      index_id: {type: string, description: ID of the index., required: true, index: read}
+    response:
+      items: tasks
+
+  get_role_list:
+    description: List who holds which roles (owner, admin, writer, reader) on an index.
+    access: read
+    expose: deferred
+    params:
+      index_id: {type: string, description: ID of the index., required: true, index: read}
+    response:
+      items: role_list
+
+  ingest:
+    description: >-
+      Add or replace data in an index, as an asynchronous task. data is an ingest document: for one
+      subject {"ingest_type": "GMetaEntry", "ingest_data": {"subject": ..., "visible_to": [...],
+      "content": {...}}}, for several {"ingest_type": "GMetaList", "ingest_data": {"gmeta": [...]}}.
+      Entries are visible only to the principals in visible_to ("public" means everyone), so choose
+      that deliberately. The response's task_id can be followed with get_task.
+    access: write
+    expose: deferred
+    params:
+      index_id: {type: string, description: ID of the index to write to., required: true, index: write}
+      data: {type: object, description: The ingest document., required: true}
+
+  delete_entry:
+    description: Delete one entry of a subject from an index. Deleted entries cannot be recovered.
+    access: destructive
+    expose: deferred
+    params:
+      index_id: {type: string, description: ID of the index., required: true, index: write}
+      subject: {type: string, description: The subject the entry belongs to., required: true}
+      entry_id: {type: string, description: "The entry's id, if it has one."}
+
+  delete_subject:
+    description: Delete a subject and all of its entries from an index. Deleted data cannot be recovered.
+    access: destructive
+    expose: deferred
+    params:
+      index_id: {type: string, description: ID of the index., required: true, index: write}
+      subject: {type: string, description: The subject to delete., required: true}
+
+  batch_delete_by_subject:
+    description: Delete several subjects and all of their entries from an index, as an asynchronous task. Deleted data cannot be recovered.
+    access: destructive
+    expose: deferred
+    params:
+      index_id: {type: string, description: ID of the index., required: true, index: write}
+      subjects: {type: array, item_type: string, description: The subjects to delete., required: true, max_length: 1000}
+
+  delete_by_query:
+    description: >-
+      Delete every entry that matches a query, as an asynchronous task. A broad query such as
+      {"q": "*"} empties the index. Deleted data cannot be recovered; run the same query with
+      post_search first to see what it matches.
+    access: destructive
+    expose: deferred
+    params:
+      index_id: {type: string, description: ID of the index., required: true, index: write}
+      data: {type: object, description: "The query document, e.g. {\"q\": \"title:draft\", \"filters\": [...]}.", required: true}

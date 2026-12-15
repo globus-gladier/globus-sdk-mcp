@@ -10,7 +10,7 @@ running anything, and until then the warden still treats it as no safer than its
 from collections.abc import Mapping
 from typing import Any
 
-from globus_aps_mcp_warden import Resolver, Resource, ToolCall
+from globus_aps_mcp_warden import IndexUse, Resolver, Resource, ToolCall
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import ValidationError
 
@@ -82,6 +82,17 @@ def flows_for(entry: CatalogEntry, arguments: Mapping[str, Any]) -> tuple[str, .
     return tuple(ids)
 
 
+def indices_for(entry: CatalogEntry, arguments: Mapping[str, Any]) -> tuple[IndexUse, ...]:
+    """The search indices a call to `entry` will read or write, from the parameters marked
+    `index`. A value that isn't a string becomes "", which no rule lists."""
+    uses: list[IndexUse] = []
+    for name, p in entry.spec.params.items():
+        if p.index:
+            value = arguments.get(name)
+            uses.append(IndexUse(value if isinstance(value, str) else "", p.index))
+    return tuple(uses)
+
+
 def _flat(arguments: Mapping[str, Any]) -> dict[str, Any]:
     """Raw arguments with `mcp_options.extended_params` lifted to the top level."""
     flat = dict(arguments)
@@ -111,6 +122,7 @@ def catalog_resolver(catalog: dict[str, CatalogEntry]) -> Resolver:
             via=via,
             resources=resources_for(entry, effective),
             flows=flows_for(entry, effective),
+            indices=indices_for(entry, effective),
         )
 
     async def resolver(name: str, arguments: Mapping[str, Any]) -> ToolCall | None:

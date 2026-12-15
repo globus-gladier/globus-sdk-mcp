@@ -9,7 +9,7 @@ import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, cast
 
 import globus_sdk
 import yaml
@@ -120,6 +120,19 @@ def _check_resources(name: str, tool: ToolSpec) -> None:
             check(item, ip)
 
 
+_INDEX_NAME = re.compile(r"(^|_)index_?ids?$")
+
+
+def _check_indices(name: str, tool: ToolSpec) -> None:
+    """Every search index parameter must say how the call uses the index, or it would silently
+    escape the warden's index rules."""
+    for param, p in tool.params.items():
+        if p.index and (p.extended or not p.required):
+            raise ValueError(f"{name}: index id {param!r} must be required and not extended")
+        if p.type == "string" and _INDEX_NAME.search(param) and p.index is None:
+            raise ValueError(f"{name}: index id parameter {param!r} needs an 'index' declaration")
+
+
 _FLOW_NAME = re.compile(r"(^|_)flow_?ids?$")
 
 
@@ -160,6 +173,7 @@ def validate_tool(
             raise ValueError(f"{name}: client argument {arg!r}: {param!r} must be a string")
     _check_resources(name, tool)
     _check_flows(name, tool, client_args)
+    _check_indices(name, tool)
     if tool.builder:
         return  # the builder owns the SDK call shape
     sdk_params = inspect.signature(sdk_method).parameters
@@ -180,7 +194,9 @@ def _item_model(name: str, p: ParamSpec) -> type[BaseModel]:
 
 def _annotation(p: ParamSpec, name: str) -> Any:
     base: Any
-    if p.type == "array":
+    if p.type == "array" and p.item_type:
+        base = cast(Any, list)[_PY_TYPES[p.item_type]]
+    elif p.type == "array":
         base = list[_item_model(name, p)]  # type: ignore[misc]
     else:
         base = Literal[tuple(p.enum)] if p.enum else _PY_TYPES[p.type]

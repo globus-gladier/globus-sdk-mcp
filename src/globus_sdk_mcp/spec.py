@@ -27,8 +27,10 @@ class ResourceSpec(_Strict):
 class ParamSpec(_Strict):
     # `object` is a free-form JSON object (such as a flow's input), passed through as is.
     type: Literal["string", "integer", "number", "boolean", "array", "object"]
-    # For `type: array`: the fields of each object in the list (itself a mapping of ParamSpecs).
+    # For `type: array`: either the fields of each object in the list (itself a mapping of
+    # ParamSpecs), or `item_type` for a list of plain values.
     items: dict[str, "ParamSpec"] | None = None
+    item_type: Literal["string", "integer", "number", "boolean"] | None = None
     description: str
     required: bool = False
     default: Any = None
@@ -44,17 +46,23 @@ class ParamSpec(_Strict):
     # warden can check it against flow rules. Flow input can't be path-checked, so this is how
     # a flow is allowed or refused.
     flow: bool = False
+    # Marks a top-level string parameter as the id of a search index, and how the call uses it
+    # (deleting entries counts as writing), so the warden can check it against index rules.
+    index: Literal["read", "write"] | None = None
 
     @model_validator(mode="after")
     def _check_items(self) -> "ParamSpec":
-        if (self.type == "array") != (self.items is not None):
-            raise ValueError("'items' is required for, and only allowed on, type: array")
+        if (self.type == "array") != ((self.items is not None) != (self.item_type is not None)):
+            raise ValueError(
+                "type: array needs exactly one of 'items' or 'item_type', and nothing else"
+                " may have either"
+            )
         if self.items and any(item.extended for item in self.items.values()):
             raise ValueError("fields inside 'items' cannot be extended")
-        if self.items and any(item.flow for item in self.items.values()):
-            raise ValueError("a flow id must be a top-level parameter, not inside 'items'")
-        if self.flow and self.type != "string":
-            raise ValueError("only string parameters can be flow ids")
+        if self.items and any(item.flow or item.index for item in self.items.values()):
+            raise ValueError("flow and index ids must be top-level parameters, not in 'items'")
+        if (self.flow or self.index) and self.type != "string":
+            raise ValueError("only string parameters can be flow or index ids")
         return self
 
 
