@@ -52,7 +52,7 @@ def invoke(ctx: Context[GlobusContext], entry: CatalogEntry, params: BaseModel) 
         sdk_kwargs = {k: v for k, v in kwargs.items() if v is not None}
 
     try:
-        res = _call_with_consent(getattr(client, entry.method), client, sdk_kwargs)
+        res = _call_with_consent(getattr(client, entry.sdk_method), client, sdk_kwargs)
     except globus_sdk.GlobusAPIError as e:
         message = f"{entry.id} failed: {e}"
         if e.http_status == HTTPStatus.UNAUTHORIZED:

@@ -1,0 +1,170 @@
+client: TimersClient
+
+# A timer runs a transfer or a flow later, once or repeatedly, on its own and with stored
+# credentials, so what it does is decided when it is created. The create tools take the same
+# arguments as submit_transfer and run_flow, so the warden's path rules and flow rules apply to them
+# exactly as they do to those.
+#
+# The SDK has one method for both, `create_timer`, so each kind is its own tool (`sdk_method`).
+# Only the current timers API is supported: the SDK's older create_job (callback URLs) is not.
+# Timers can be open-ended; delete_job stops one.
+#
+# update_job can replace a timer's payload, which is free-form and can't be checked, so a warden with
+# a `resources` section refuses it (`unchecked`). To change a timer under path rules, delete it and
+# create it again.
+
+tools:
+  create_transfer_timer:
+    description: >-
+      Schedule a transfer to run once or repeatedly. It takes the same transfer fields as
+      globus_sdk.TransferClient.submit_transfer, plus a schedule: run_at to run once, or
+      interval_seconds to repeat (with end_after_runs or end_at to stop it, otherwise it repeats
+      until deleted). Each run copies the data again and may overwrite what is there.
+    access: write
+    expose: deferred
+    sdk_method: create_timer
+    builder: globus_sdk_mcp.services.timers.builders:transfer_timer
+    params:
+      name: {type: string, description: "A name for the timer.", max_length: 128}
+      run_at: {type: string, description: "Run once, at this time (ISO 8601 with a timezone, e.g. 2030-01-01T09:00:00Z). Give this or interval_seconds."}
+      interval_seconds: {type: integer, description: "Repeat every this many seconds. Give this or run_at.", minimum: 1}
+      start: {type: string, description: "When a repeating timer first runs (ISO 8601 with a timezone). Default: now.", extended: true}
+      end_after_runs: {type: integer, description: "Stop a repeating timer after this many runs.", minimum: 1}
+      end_at: {type: string, description: "Stop a repeating timer at this time (ISO 8601 with a timezone). Give this or end_after_runs, or neither to repeat until deleted."}
+      source_endpoint: {type: string, description: ID of the collection to transfer data from., required: true}
+      destination_endpoint: {type: string, description: ID of the collection to transfer data to., required: true}
+      DATA:
+        type: array
+        description: >-
+          One or more items to transfer. A directory is copied into destination_path
+          recursively; a file is copied to destination_path as the full destination file path.
+        required: true
+        min_length: 1
+        items:
+          source_path: {type: string, description: Path of the source file or directory., required: true, resource: {collection: source_endpoint, access: read}}
+          destination_path: {type: string, description: Path of the destination file or directory., required: true, resource: {collection: destination_endpoint, access: write}}
+          recursive:
+            type: boolean
+            description: >-
+              true for a directory, false for a file. If unset, the type is discovered when the
+              task runs.
+          external_checksum: {type: string, description: "Checksum of the source file, to validate its integrity (MD5 unless checksum_algorithm is set). Files only."}
+          checksum_algorithm: {type: string, description: Algorithm of external_checksum.}
+      label: {type: string, description: "Label for the task (max 128 characters).", default: Globus SDK MCP Transfer}
+      sync_level:
+        type: integer
+        description: >-
+          Copy only files that are new or changed. 0: files missing at the destination;
+          1: also files whose size differs; 2: also files older at the destination;
+          3: also files whose checksums differ. Omit to copy everything.
+        minimum: 0
+        maximum: 3
+        extended: true
+      verify_checksum: {type: boolean, description: "After transfer, verify source and destination checksums and retry until they match. Default false.", extended: true}
+      preserve_timestamp: {type: boolean, description: "Preserve file modification times. Default false.", extended: true}
+      encrypt_data: {type: boolean, description: "Encrypt the data channel. Default false.", extended: true}
+      delete_destination_extra:
+        type: boolean
+        description: >-
+          DESTRUCTIVE. Delete files at the destination that are missing from the source or are
+          of a different type. Only applies to recursive directory transfers. Default false.
+        extended: true
+      skip_source_errors: {type: boolean, description: "Skip source files or directories that hit PERMISSION_DENIED, FILE_NOT_FOUND or AMBIGUOUS_PATH errors.", extended: true}
+      fail_on_quota_errors: {type: boolean, description: Cancel the task if QUOTA_EXCEEDED errors are hit., extended: true}
+      filter_rules:
+        type: array
+        description: >-
+          Up to 20 rules deciding what a recursive directory transfer includes. They are matched
+          in order, the first match wins, and items matching none are included. To transfer only
+          *.txt files: include name "*.txt" (type file), then exclude name "*" (type file).
+        max_length: 20
+        extended: true
+        items:
+          method: {type: string, description: Whether items that match are transferred or skipped., enum: [include, exclude], required: true}
+          type: {type: string, description: "Apply only to files or directories (excluding a directory excludes its contents). Omit for both.", enum: [file, dir]}
+          name: {type: string, description: "Unix-style pattern for the item name (* ? [] [!]). May be omitted for type file when last_modified_min or last_modified_max is set."}
+          last_modified_min: {type: string, description: "Files modified on or after this time, as 'YYYY-MM-DD HH:MM:SS+00:00' (UTC). type must be file."}
+          last_modified_max: {type: string, description: "Files modified on or before this time, as 'YYYY-MM-DD HH:MM:SS+00:00' (UTC). type must be file."}
+      deadline: {type: string, description: "ISO 8601 datetime after which the task is cancelled if incomplete. Default: no deadline while it makes progress.", extended: true}
+      notify_on_succeeded: {type: boolean, description: "Email the user when the task succeeds. Default true.", extended: true}
+      notify_on_failed: {type: boolean, description: "Email the user when the task fails. Default true.", extended: true}
+      store_base_path_info: {type: boolean, description: "Store the parent directories of the first item with the task so they show in its details. Default false.", extended: true}
+      source_local_user: {type: string, description: Local account to map to on the source (Globus Connect Server v5 mapped collections only)., extended: true}
+      destination_local_user: {type: string, description: Local account to map to on the destination (Globus Connect Server v5 mapped collections only)., extended: true}
+    response:
+      fields: [timer]
+
+  create_flow_timer:
+    description: >-
+      Schedule a flow to run once or repeatedly, with body as its input (see get_flow's
+      input_schema). Use run_at to run once, or interval_seconds to repeat (with end_after_runs or
+      end_at to stop it, otherwise it repeats until deleted). Which flows may be scheduled is
+      decided by this server's configuration. What the flow does is up to the flow.
+    access: write
+    expose: deferred
+    sdk_method: create_timer
+    builder: globus_sdk_mcp.services.timers.builders:flow_timer
+    params:
+      flow_id: {type: string, description: ID of the flow to run., required: true, flow: true}
+      body: {type: object, description: The flow's input document., required: true}
+      name: {type: string, description: "A name for the timer.", max_length: 128}
+      run_at: {type: string, description: "Run once, at this time (ISO 8601 with a timezone, e.g. 2030-01-01T09:00:00Z). Give this or interval_seconds."}
+      interval_seconds: {type: integer, description: "Repeat every this many seconds. Give this or run_at.", minimum: 1}
+      start: {type: string, description: "When a repeating timer first runs (ISO 8601 with a timezone). Default: now.", extended: true}
+      end_after_runs: {type: integer, description: "Stop a repeating timer after this many runs.", minimum: 1}
+      end_at: {type: string, description: "Stop a repeating timer at this time (ISO 8601 with a timezone). Give this or end_after_runs, or neither to repeat until deleted."}
+    response:
+      fields: [timer]
+
+  list_jobs:
+    description: >-
+      List the user's timers (transfer and flow), with their status, schedule and next run. Use
+      get_job for one timer's full details, including what it runs.
+    access: read
+    expose: deferred
+    response:
+      items: jobs
+      fields: [job_id, name, status, timer_type, schedule, next_run, last_ran_at, n_runs, inactive_reason]
+
+  get_job:
+    description: Get one timer, including its schedule and the transfer or flow it runs, and why it is inactive if it is.
+    access: read
+    expose: deferred
+    params:
+      job_id: {type: string, description: ID of the timer., required: true}
+
+  pause_job:
+    description: Pause a timer so that it stops running until it is resumed.
+    access: write
+    expose: deferred
+    params:
+      job_id: {type: string, description: ID of the timer., required: true}
+
+  resume_job:
+    description: >-
+      Resume a paused or inactive timer. Set update_credentials to replace the credentials it runs
+      with the ones used for this call, which can fix an authorization error.
+    access: write
+    expose: deferred
+    params:
+      job_id: {type: string, description: ID of the timer., required: true}
+      update_credentials: {type: boolean, description: Replace the timer's stored credentials with the current ones., extended: true}
+
+  delete_job:
+    description: Delete a timer, which stops it for good. This can't be undone.
+    access: destructive
+    expose: deferred
+    params:
+      job_id: {type: string, description: ID of the timer to delete., required: true}
+
+  update_job:
+    description: >-
+      Change an existing timer with a partial timer document, such as {"name": ...} or a new
+      schedule. This can also replace what the timer runs. Prefer deleting the timer and creating a
+      new one: that is checked against this server's path and flow rules, and this isn't.
+    access: destructive
+    expose: deferred
+    unchecked: true
+    params:
+      job_id: {type: string, description: ID of the timer to change., required: true}
+      data: {type: object, description: The fields to change., required: true}

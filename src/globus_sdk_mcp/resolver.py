@@ -26,6 +26,8 @@ NEW = {
     "function": ("<new function>", "manage"),
     "group": ("<new group>", "manage"),
 }
+# Stands in for the collection of a payload that can't be checked; no rule can list it.
+UNCHECKED = "<a payload that can't be checked>"
 DIRECT = "direct"
 DEFERRED = "deferred"
 
@@ -56,6 +58,8 @@ def resources_for(entry: CatalogEntry, arguments: Mapping[str, Any]) -> tuple[Re
     """The paths a call to `entry` will read or write, from the parameters marked as resources.
     `arguments` is flat: extended parameters sit alongside the basic ones."""
     found: list[Resource | None] = []
+    if entry.spec.unchecked:
+        found.append(Resource(collection=UNCHECKED, path="", access="write", literal=False))
     for name, p in entry.spec.params.items():
         if p.items is not None:
             rows = arguments.get(name)

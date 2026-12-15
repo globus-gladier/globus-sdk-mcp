@@ -114,6 +114,13 @@ class ToolSpec(_Strict):
     # Optional "module:function" run on the SDK's response data before it is shaped, for results
     # that need decoding (Compute task results).
     postprocess: str | None = None
+    # The SDK method to call, when the tool's name (which is its id) differs: several tools can
+    # wrap one method, each with its own parameters and checks (a transfer timer and a flow timer
+    # are both `create_timer`).
+    sdk_method: str | None = None
+    # The tool's payload is free-form and can't be checked against the warden's path rules, so a
+    # warden with a `resources` section refuses it. Without one it runs as normal.
+    unchecked: bool = False
 
     @property
     def summary(self) -> str:

@@ -10,8 +10,9 @@ Currently exposes the Globus SDK transfer, flows and search methods. Working on 
 
 - **Transfer:** search collections, list directories, submit transfers and deletes, and follow tasks.
 - **Flows:** flows methods, run methods
-- **Search:** basic search operations + admin
-- **Groups:** list and inspect groups, create and update them, change their policies and membership, and delete them. Only the current (v2) Groups API is supported; the SDK has no legacy client.
+- **Search:** basic search + admin
+- **Groups:** all current v2 groups ops
+- **Timers:** full support, minus legacy calls
 - **Compute:** v3 compute methods
 - **Auth:** Only basic stuff. Client, scope and project management is not exposed.
 

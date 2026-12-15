@@ -39,7 +39,7 @@ _PY_TYPES: dict[str, Any] = {
 class CatalogEntry:
     id: str  # canonical identifier, e.g. "globus_sdk.TransferClient.task_list"
     service: str
-    method: str
+    method: str  # the tool's name; `sdk_method` is what is called
     client_cls: type[globus_sdk.BaseClient]
     spec: ToolSpec
     # name -> (annotation, default); default is `...` when required. Required fields come first.
@@ -50,6 +50,10 @@ class CatalogEntry:
     # Client constructor argument -> the tool parameter that supplies it (see ServiceSpec).
     client_args: dict[str, str]
     postprocess: Callable[[Any], Any] | None = None
+
+    @property
+    def sdk_method(self) -> str:
+        return self.spec.sdk_method or self.method
 
     @property
     def basic_params(self) -> list[str]:
@@ -179,7 +183,7 @@ def validate_tool(
 ) -> None:
     """Fail fast if the YAML has drifted from the installed SDK."""
     name = entry_id(client_cls, method)
-    sdk_method = getattr(client_cls, method, None)
+    sdk_method = getattr(client_cls, tool.sdk_method or method, None)
     if sdk_method is None:
         raise ValueError(f"{name}: no such method")
     for param, p in tool.params.items():
