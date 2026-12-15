@@ -8,7 +8,7 @@ Access = Literal["read", "write", "destructive"]
 ACCESS_LEVELS: tuple[Access, ...] = ("read", "write", "destructive")
 
 # Parameter markers for ids the warden has access-level rules for.
-GRANT_MARKS = ("index", "compute_endpoint", "function", "group")
+GRANT_MARKS = ("index", "compute_endpoint", "function", "group", "gcs_endpoint")
 
 
 class _Strict(BaseModel):
@@ -61,6 +61,8 @@ class ParamSpec(_Strict):
     # A Globus group id: `read` (see it and its members), `members` (change its membership) or
     # `manage` (change or delete the group).
     group: Literal["read", "members", "manage"] | None = None
+    # The hostname of a Globus Connect Server install the call talks to (and sends a token to).
+    gcs_endpoint: Literal["read", "manage"] | None = None
 
     @property
     def is_id(self) -> bool:

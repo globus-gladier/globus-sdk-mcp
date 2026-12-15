@@ -1,0 +1,151 @@
+client: GCSClient
+
+# The admin API of one Globus Connect Server install, addressed by its hostname (gcs_address, such as
+# abc123.data.globus.org: no https://). The server sends its token to that host, so every tool
+# declares `gcs_endpoint: read | manage` on gcs_address and the warden's `gcs_endpoint` rules decide
+# which hosts may be used; the server refuses to start if a tool leaves it out.
+#
+# The SDK builds one client per install, so gcs_address creates the client and is not sent as an
+# argument (`client_args`).
+#
+# Not exposed: storage gateways (what storage is shared, and how), user credentials (which hold
+# secrets), and the endpoint's own settings. Collections and roles on them are managed here.
+
+client_args:
+  gcs_address: gcs_address
+
+tools:
+  get_gcs_info:
+    description: Get basic information about a Globus Connect Server install, including its endpoint id.
+    access: read
+    expose: deferred
+    params:
+      gcs_address: {type: string, description: "Hostname of the install, e.g. abc123.data.globus.org (no https://).", required: true, gcs_endpoint: read}
+
+  get_endpoint:
+    description: "Get a Globus Connect Server endpoint's settings: its name, organization, contact and subscription."
+    access: read
+    expose: deferred
+    params:
+      gcs_address: {type: string, description: "Hostname of the install, e.g. abc123.data.globus.org (no https://).", required: true, gcs_endpoint: read}
+
+  get_collection_list:
+    description: >-
+      List the collections on a Globus Connect Server install, mapped and guest. Use
+      mapped_collection_id to list the guest collections of one mapped collection.
+    access: read
+    expose: direct
+    params:
+      gcs_address: {type: string, description: "Hostname of the install, e.g. abc123.data.globus.org (no https://).", required: true, gcs_endpoint: read}
+      mapped_collection_id: {type: string, description: Only the guest collections of this mapped collection.}
+      filter: {type: string, description: "Which collections to include, e.g. created_by_me or administered_by_me."}
+      include: {type: string, description: "Comma-separated extra fields or objects to include, e.g. private_policies."}
+      page_size: {type: integer, description: How many collections to return per page., minimum: 1, maximum: 1000}
+      marker: {type: string, description: Pagination marker from a previous response.}
+    response:
+      items: data
+      envelope: [has_next_page, marker]
+      fields: [id, display_name, collection_type, storage_gateway_id, public, mapped_collection_id]
+
+  get_collection:
+    description: "Get one collection's full document: its base path, policies, storage gateway and sharing settings."
+    access: read
+    expose: direct
+    params:
+      gcs_address: {type: string, description: "Hostname of the install, e.g. abc123.data.globus.org (no https://).", required: true, gcs_endpoint: read}
+      collection_id: {type: string, description: ID of the collection., required: true}
+
+  get_storage_gateway_list:
+    description: List the storage gateways on an install, which say what storage collections can be made on and for whom.
+    access: read
+    expose: deferred
+    params:
+      gcs_address: {type: string, description: "Hostname of the install, e.g. abc123.data.globus.org (no https://).", required: true, gcs_endpoint: read}
+      page_size: {type: integer, description: How many to return per page., minimum: 1, maximum: 1000}
+      marker: {type: string, description: Pagination marker from a previous response.}
+    response:
+      items: data
+      envelope: [has_next_page, marker]
+
+  get_storage_gateway:
+    description: Get one storage gateway, including the paths it restricts access to and who may use it.
+    access: read
+    expose: deferred
+    params:
+      gcs_address: {type: string, description: "Hostname of the install, e.g. abc123.data.globus.org (no https://).", required: true, gcs_endpoint: read}
+      storage_gateway_id: {type: string, description: ID of the storage gateway., required: true}
+
+  get_role_list:
+    description: List the roles on an install or on one collection, which say who may administer or manage access to it.
+    access: read
+    expose: deferred
+    params:
+      gcs_address: {type: string, description: "Hostname of the install, e.g. abc123.data.globus.org (no https://).", required: true, gcs_endpoint: read}
+      collection_id: {type: string, description: Only the roles on this collection.}
+      include: {type: string, description: "Include roles on the install itself with all_roles."}
+      page_size: {type: integer, description: How many to return per page., minimum: 1, maximum: 1000}
+      marker: {type: string, description: Pagination marker from a previous response.}
+    response:
+      items: data
+      envelope: [has_next_page, marker]
+
+  get_role:
+    description: Get one role.
+    access: read
+    expose: deferred
+    params:
+      gcs_address: {type: string, description: "Hostname of the install, e.g. abc123.data.globus.org (no https://).", required: true, gcs_endpoint: read}
+      role_id: {type: string, description: ID of the role., required: true}
+
+  create_collection:
+    description: >-
+      Create a collection on a Globus Connect Server install. collection_data is the collection
+      document: for a mapped collection {"collection_type": "mapped", "storage_gateway_id": ...,
+      "display_name": ..., "collection_base_path": ...}; for a guest collection {"collection_type":
+      "guest", "mapped_collection_id": ..., "collection_base_path": ..., "display_name": ...}. A
+      collection makes the files under its base path available to whoever is given access to it.
+    access: write
+    expose: deferred
+    params:
+      gcs_address: {type: string, description: "Hostname of the install, e.g. abc123.data.globus.org (no https://).", required: true, gcs_endpoint: manage}
+      collection_data: {type: object, description: The collection document., required: true}
+
+  update_collection:
+    description: >-
+      Change a collection, such as its name, who may see it, or its policies. collection_data holds
+      only the fields to change. Changing its base path or policies changes what files are shared.
+    access: write
+    expose: deferred
+    params:
+      gcs_address: {type: string, description: "Hostname of the install, e.g. abc123.data.globus.org (no https://).", required: true, gcs_endpoint: manage}
+      collection_id: {type: string, description: ID of the collection., required: true}
+      collection_data: {type: object, description: The fields to change., required: true}
+
+  delete_collection:
+    description: Delete a collection. Its guest collections and the access it granted go with it. The files themselves are not deleted. This can't be undone.
+    access: destructive
+    expose: deferred
+    params:
+      gcs_address: {type: string, description: "Hostname of the install, e.g. abc123.data.globus.org (no https://).", required: true, gcs_endpoint: manage}
+      collection_id: {type: string, description: ID of the collection to delete., required: true}
+
+  create_role:
+    description: >-
+      Give someone a role on a collection or on the install. data is {"collection": <collection id,
+      omit for an install-wide role>, "principal": a URN such as urn:globus:auth:identity:<id>,
+      "role": "collection:administrator" | "collection:access_manager" | "collection:activity_manager"
+      | "collection:activity_monitor", or "endpoint:administrator" etc. for the install}. Roles
+      control who can change collections and who they share with, so this widens who has control.
+    access: write
+    expose: deferred
+    params:
+      gcs_address: {type: string, description: "Hostname of the install, e.g. abc123.data.globus.org (no https://).", required: true, gcs_endpoint: manage}
+      data: {type: object, description: The role document., required: true}
+
+  delete_role:
+    description: Remove a role, which removes that person's control over what it covered.
+    access: write
+    expose: deferred
+    params:
+      gcs_address: {type: string, description: "Hostname of the install, e.g. abc123.data.globus.org (no https://).", required: true, gcs_endpoint: manage}
+      role_id: {type: string, description: ID of the role to remove., required: true}

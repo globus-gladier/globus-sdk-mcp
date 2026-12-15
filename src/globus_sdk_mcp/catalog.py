@@ -153,6 +153,8 @@ def _check_grants(name: str, method: str, client_cls: type, tool: ToolSpec) -> N
             continue
         if _INDEX_NAME.search(param):
             raise ValueError(f"{name}: index id parameter {param!r} needs an 'index' declaration")
+        if "GCS" in client_cls.__name__ and param == "gcs_address":
+            raise ValueError(f"{name}: 'gcs_address' needs a 'gcs_endpoint' declaration")
         if "Groups" in client_cls.__name__ and _GROUP_NAME.search(param):
             raise ValueError(f"{name}: group id parameter {param!r} needs a 'group' declaration")
         if compute and tool.access != "read" and param in ("endpoint_id", "function_id"):
@@ -163,7 +165,7 @@ def _check_grants(name: str, method: str, client_cls: type, tool: ToolSpec) -> N
 _FLOW_NAME = re.compile(r"(^|_)flow_?ids?$")
 
 
-def _check_flows(name: str, tool: ToolSpec, client_args: dict[str, str]) -> None:
+def _check_flows(name: str, client_cls: type, tool: ToolSpec, client_args: dict[str, str]) -> None:
     """A tool that starts or acts on a flow must say which parameter holds the flow id. Otherwise
     it would silently skip the warden's flow rules, and a flow's input can't be path-checked."""
     for param, p in tool.params.items():
@@ -171,7 +173,8 @@ def _check_flows(name: str, tool: ToolSpec, client_args: dict[str, str]) -> None
             raise ValueError(f"{name}: flow id {param!r} must be required and not extended")
         if tool.access == "read" or p.flow:
             continue
-        if p.type == "string" and (_FLOW_NAME.search(param) or param in client_args.values()):
+        flow_client = "Flow" in client_cls.__name__ and param in client_args.values()
+        if p.type == "string" and (_FLOW_NAME.search(param) or flow_client):
             raise ValueError(f"{name}: flow id parameter {param!r} needs 'flow: true'")
 
 
@@ -199,7 +202,7 @@ def validate_tool(
         if arg_spec.type != "string":
             raise ValueError(f"{name}: client argument {arg!r}: {param!r} must be a string")
     _check_resources(name, tool)
-    _check_flows(name, tool, client_args)
+    _check_flows(name, client_cls, tool, client_args)
     _check_grants(name, method, client_cls, tool)
     if tool.builder:
         return  # the builder owns the SDK call shape
