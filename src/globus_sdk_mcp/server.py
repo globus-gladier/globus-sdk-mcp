@@ -77,16 +77,7 @@ def create_server(
 
 
 def parse_arguments() -> argparse.Namespace:
-    services = available_services()
     parser = argparse.ArgumentParser(description="Globus SDK MCP Server")
-    parser.add_argument(
-        "--services",
-        nargs="+",
-        choices=services,
-        default=services,
-        metavar="SERVICE",
-        help=f"Services to load tools for. Choices: {', '.join(services)}.",
-    )
     parser.add_argument(
         "--max-access",
         choices=ACCESS_LEVELS,
@@ -111,7 +102,7 @@ def main() -> None:
     # The config file may set its own ceiling; the stricter of the two applies.
     ceiling = warden.config.max_access or "destructive"
     level = min(args.max_access, ceiling, key=ACCESS_LEVELS.index)
-    create_server(args.services, Policy(max_access=level), warden).run(transport="stdio")
+    create_server(available_services(), Policy(max_access=level), warden).run(transport="stdio")
 
 
 if __name__ == "__main__":

@@ -24,6 +24,10 @@ dev = [
 [tool.uv.sources]
 globus-aps-mcp-warden = { git = "https://github.com/globus-gladier/globus-aps-mcp-warden.git" }
 
+[project.urls]
+Homepage = "https://github.com/globus-gladier/globus-sdk-mcp"
+Source = "https://github.com/globus-gladier/globus-sdk-mcp"
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
