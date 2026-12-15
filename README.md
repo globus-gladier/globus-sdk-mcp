@@ -1,6 +1,6 @@
 # globus-sdk-mcp
 
-A highly experimental MCP server for more directly wrapping the Globus SDK Service methods, to be used as a general purpose MCP server, with variable configurability to limit read/write and destructive behaviors as desired. Includes Warden bindings for adding access controls and auditing if desired.
+A highly experimental MCP server for more directly wrapping the Globus SDK Service methods, to be used as a general purpose MCP server, minimizing context usage, and with variable configurability to limit read/write and destructive behaviors as needed. Includes Warden bindings for adding access controls and auditing if desired.
 
 Warden can be found here: https://github.com/globus-gladier/globus-aps-mcp-warden
 
@@ -16,17 +16,6 @@ Currently exposes most Globus SDK methods:
 - **Timers:** full support, minus legacy calls
 - **Compute:** v3 compute methods
 - **Auth:** Only basic stuff. Client, scope and project management is not exposed.
-
-### Context
-
-Context depends on which services or methods you configure. By default, uses ~7K tokens
-with default services and `--max-access read` Most methods are also `deferred`, such that
-they are not automatically loaded into context. The downside is your LLM may need to
-search for the methods it needs, but this is a nice easy middle-ground that provides
-broad access to tools without adding additional context.
-
-If you want to minimize your context, use Warden to restrict down to only individual methods
-you want to use.
 
 
 ## Install
@@ -104,3 +93,15 @@ Warden gives you an audit log, rate-limits, an allow-deny list for specific meth
 payload restrictions for resources like specifying collection/paths.
 
 An example config is included: `warden.tutorial-transfer.example.yaml`.
+
+
+### Context
+
+Context depends on which services or methods you configure. By default, uses ~7K tokens
+with default services and `--max-access read` Most methods are also `deferred`, such that
+they are not automatically loaded into context. The downside is your LLM may need to
+search for the methods it needs, but this is a nice easy middle-ground that provides
+broad access to tools without adding additional context.
+
+If you want to minimize your context, use Warden to restrict down to only individual methods
+you want to use.
