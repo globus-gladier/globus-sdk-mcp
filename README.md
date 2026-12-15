@@ -48,16 +48,11 @@ Omit `env` to log in as yourself. The flags after `globus-sdk-mcp` are described
 
 ## Auth
 
-- **As yourself (default).** With no environment variables set, the server logs you in through the
-  browser the first time a tool needs a token. The SDK caches the tokens, so later runs don't prompt.
-  It uses a built-in public client id.
+- **As yourself (default).** 
   - **Note:** this is untested. Use at your own risk.
-- **As a client identity.** Set both `GLOBUS_CLIENT_ID` and `GLOBUS_CLIENT_SECRET` to act as a Globus
-  confidential client. That is the better fit for unattended servers and for *pre-constrained
-  credentials*, where the identity can only reach what you intend. Setting the secret without the id
-  is an error. Setting only the id uses your own login with that client id.
-
-The server can only do what that identity can do. Everything below narrows that further.
+- **As a client identity.** Set both env vars `GLOBUS_CLIENT_ID` and `GLOBUS_CLIENT_SECRET` to act as a Globus
+  confidential client. It's best from a security perspective to run in this mode. I recommend relying on
+  Globus service controls where possible.
 
 ## Run
 
@@ -71,6 +66,7 @@ uv run globus-sdk-mcp --warden warden.tutorial-transfer.example.yaml  # only wha
 ## Adding Limits to the MCP Server
 
 You can limit the MCP server by access levels at a high level, or add very specific limits using Warden.
+Both approaches are below. 
 
 ### Limit by Access Levels
 
