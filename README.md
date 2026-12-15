@@ -93,7 +93,8 @@ can't be listed, described or called.
 Warden gives you an audit log, rate-limits, approval rules, an allow-deny list for specific methods,
 and payload restrictions for some Globus resources such as collections and paths, Compute endpoints, functions, and some others.
 
-An example config is included: `warden.tutorial-transfer.example.yaml`.
+A simple example is here: `warden.tutorial-transfer.example.yaml`
+A full list of methods and resources is here: `warden.full.example.yaml`
 
 
 ### Context
