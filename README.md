@@ -17,6 +17,18 @@ Currently exposes most Globus SDK methods:
 - **Compute:** v3 compute methods
 - **Auth:** Only basic stuff. Client, scope and project management is not exposed.
 
+### Context
+
+Context depends on which services or methods you configure. By default, uses ~7K tokens
+with default services and `--max-access read` Most methods are also `deferred`, such that
+they are not automatically loaded into context. The downside is your LLM may need to
+search for the methods it needs, but this is a nice easy middle-ground that provides
+broad access to tools without adding additional context.
+
+If you want to minimize your context, use Warden to restrict down to only individual methods
+you want to use.
+
+
 ## Install
 
 Requires [uv](https://docs.astral.sh/uv/).
@@ -58,10 +70,14 @@ Omit `env` to log in as yourself. The flags after `globus-sdk-mcp` are described
 
 ```
 # from a checkout of this repository:
-uv run globus-sdk-mcp                         # every tool, no restrictions, stdio transport
-uv run globus-sdk-mcp --max-access read       # read-only: write and destructive tools are not registered
+uv run globus-sdk-mcp                           # default services, no restrictions, stdio transport
+uv run globus-sdk-mcp --services transfer flows # only these services (or `all`)
+uv run globus-sdk-mcp --max-access read         # read-only: write and destructive tools are not registered
 uv run globus-sdk-mcp --warden warden.tutorial-transfer.example.yaml  # only what the config allows
 ```
+
+`--max-access` and `--services` can be used together. If using Warden, provide `--max-access` in the
+Warden file instead.
 
 ## Adding Limits to the MCP Server
 
@@ -87,6 +103,4 @@ can't be listed, described or called.
 Warden gives you an audit log, rate-limits, an allow-deny list for specific methods, and some
 payload restrictions for resources like specifying collection/paths.
 
-An example config is included: `warden.tutorial-transfer.example.yaml` allows copying from Globus
-Tutorial Collection 1 to Tutorial Collection 2. It reads `/share/` and `~/` on the first and may write
-only `~/mcp_testing/` on the second. It also sets a rate limit and an audit log.
+An example config is included: `warden.tutorial-transfer.example.yaml`.

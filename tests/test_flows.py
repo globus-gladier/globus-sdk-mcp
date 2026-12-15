@@ -38,11 +38,11 @@ def test_yaml_matches_installed_sdk(e):
 def test_what_is_exposed_and_how():
     levels = {e.method: (e.spec.access, e.spec.expose) for e in CATALOG.values()}
     assert levels == {
-        "list_flows": ("read", "direct"),
-        "get_flow": ("read", "direct"),
-        "list_runs": ("read", "direct"),
-        "get_run": ("read", "direct"),
-        "get_run_logs": ("read", "direct"),
+        "list_flows": ("read", "deferred"),
+        "get_flow": ("read", "deferred"),
+        "list_runs": ("read", "deferred"),
+        "get_run": ("read", "deferred"),
+        "get_run_logs": ("read", "deferred"),
         "cancel_run": ("write", "deferred"),
         "run_flow": ("write", "direct"),
         "validate_run": ("read", "deferred"),
@@ -190,7 +190,11 @@ async def test_validating_runs_nothing_so_it_is_not_gated(sdk):
 @pytest.mark.anyio
 async def test_reading_flows_and_runs_is_not_gated(sdk):
     async with connect(resources=[]) as c:
-        assert not (await c.call_tool(FLOWS + "get_flow", {"flow_id": F2})).is_error
+        assert not (
+            await c.call_tool(
+                "call_read_method", {"method": FLOWS + "get_flow", "arguments": {"flow_id": F2}}
+            )
+        ).is_error
 
 
 @pytest.mark.anyio
@@ -199,7 +203,7 @@ async def test_max_access_read_leaves_no_way_to_run_a_flow(sdk):
     async with Client(server, mode="legacy") as c:
         names = {t.name for t in (await c.list_tools()).tools}
     assert RUN + "run_flow" not in names
-    assert FLOWS + "get_flow" in names
+    assert FLOWS + "get_flow" not in names  # reads are deferred, not hidden
 
 
 # -- the resolver and the startup check -------------------------------------------------

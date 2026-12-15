@@ -20,7 +20,7 @@ tools:
       List the Globus groups the user belongs to or has been invited to, with the user's own role
       and status in each. Use statuses to include invitations or pending requests.
     access: read
-    expose: direct
+    expose: deferred
     params:
       statuses:
         type: string

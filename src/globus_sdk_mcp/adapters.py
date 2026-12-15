@@ -9,7 +9,7 @@ from mcp.server.mcpserver.utilities.func_metadata import ArgModelBase
 from mcp.types import ToolAnnotations
 from pydantic import ConfigDict, model_validator
 
-from globus_sdk_mcp.catalog import CatalogEntry, unknown_argument_hint
+from globus_sdk_mcp.catalog import CatalogEntry, strip_titles, unknown_argument_hint
 from globus_sdk_mcp.context import GlobusContext
 from globus_sdk_mcp.core import invoke
 
@@ -79,6 +79,7 @@ def _make_strict(mcp: MCPServer, entry: CatalogEntry) -> None:
     if tool is None:  # pragma: no cover - guards against an MCP SDK change
         raise RuntimeError(f"{mcp_name(entry)} was not registered")
     tool.fn_metadata.arg_model = _strict_arg_model(entry, tool.fn_metadata.arg_model)
+    tool.parameters = strip_titles(tool.parameters)
     tool.parameters["additionalProperties"] = False
 
 

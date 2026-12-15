@@ -244,14 +244,30 @@ def _annotation(p: ParamSpec, name: str) -> Any:
     return Annotated[base, Field(**constraints)]
 
 
+def strip_titles(schema: Any) -> Any:
+    """A JSON schema without the `title` annotations pydantic adds (they only repeat the name)."""
+    if isinstance(schema, dict):
+        return {
+            k: strip_titles(v)
+            for k, v in schema.items()
+            if not (k == "title" and isinstance(v, str))
+        }
+    if isinstance(schema, list):
+        return [strip_titles(v) for v in schema]
+    return schema
+
+
+def input_schema(entry: CatalogEntry) -> dict[str, Any]:
+    return strip_titles(entry.input_model.model_json_schema())  # type: ignore[no-any-return]
+
+
 def _options_description(tool: ToolSpec) -> str:
+    """Short on purpose: the options' names and types are already in the typed schema."""
     parts = []
     if tool.response.extended_fields:
-        examples = ", ".join(tool.response.extended_fields[:3])
-        parts.append(f"include_fields: extra result fields (e.g. {examples})")
-    extended = [k for k, p in tool.params.items() if p.extended]
-    if extended:
-        parts.append(f"extended_params: extra arguments ({', '.join(extended)})")
+        parts.append("include_fields: extra result fields")
+    if any(p.extended for p in tool.params.values()):
+        parts.append("extended_params: extra arguments")
     return "Optional. " + "; ".join(parts) + "."
 
 

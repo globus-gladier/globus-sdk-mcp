@@ -273,7 +273,8 @@ def test_401_error_explains_it_is_a_server_credentials_problem():
 async def test_mcp_options_description_names_its_keys():
     schema = await _schema("task_list")
     desc = schema["properties"]["mcp_options"]["description"]
-    assert "include_fields" in desc and "extended_params" in desc and "orderby" in desc
+    assert "include_fields" in desc and "extended_params" in desc
+    assert "orderby" in str(schema["$defs"])  # the typed schema names the options
 
 
 def test_errors_only_filters_events_through_query_params():

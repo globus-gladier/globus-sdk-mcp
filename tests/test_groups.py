@@ -38,7 +38,7 @@ def test_only_the_current_groups_api_is_supported():
 
 def test_what_is_exposed_and_how():
     assert {e.method: (e.spec.access, e.spec.expose) for e in CATALOG.values()} == {
-        "get_my_groups": ("read", "direct"),
+        "get_my_groups": ("read", "deferred"),
         "get_group": ("read", "direct"),
         "get_group_policies": ("read", "deferred"),
         "get_membership_fields": ("read", "deferred"),
@@ -105,7 +105,10 @@ DELETE = deferred("destructive", "delete_group", group_id=G1)
 @pytest.mark.anyio
 async def test_my_groups_comes_back_as_a_trimmed_list(sdk):
     async with connect() as c:
-        result = await c.call_tool(P + "get_my_groups", {"statuses": "active,invited"})
+        result = await c.call_tool(
+            "call_read_method",
+            {"method": P + "get_my_groups", "arguments": {"statuses": "active,invited"}},
+        )
     assert not result.is_error and "internal" not in result.content[0].text
     sdk.get_my_groups.assert_called_once_with(statuses="active,invited")
 
@@ -116,7 +119,9 @@ async def test_reading_needs_read_access_to_that_group(sdk):
         assert not (await c.call_tool(P + "get_group", {"group_id": G1})).is_error
         assert refused(await c.call_tool(P + "get_group", {"group_id": G2}))
         # my_groups lists only the user's own groups and has no group id to check
-        assert not (await c.call_tool(P + "get_my_groups", {})).is_error
+        assert not (
+            await c.call_tool("call_read_method", {"method": P + "get_my_groups", "arguments": {}})
+        ).is_error
 
 
 @pytest.mark.anyio

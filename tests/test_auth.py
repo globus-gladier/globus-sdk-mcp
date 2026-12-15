@@ -29,7 +29,7 @@ def test_yaml_matches_installed_sdk(e):
 def test_only_basic_read_lookups_are_exposed():
     assert {e.method: (e.spec.access, e.spec.expose) for e in CATALOG.values()} == {
         "userinfo": ("read", "direct"),
-        "get_identities": ("read", "direct"),
+        "get_identities": ("read", "deferred"),
         "get_identity_providers": ("read", "deferred"),
     }
 
@@ -71,7 +71,10 @@ def connect(**config: Any) -> Client:
 async def test_userinfo_and_lookup_pass_arguments_through(sdk):
     async with connect() as c:
         who = await c.call_tool(A + "userinfo", {})
-        found = await c.call_tool(A + "get_identities", {"usernames": "a@x.org,b@x.org"})
+        found = await c.call_tool(
+            "call_read_method",
+            {"method": A + "get_identities", "arguments": {"usernames": "a@x.org,b@x.org"}},
+        )
     assert not who.is_error and not found.is_error
     assert "identity_set" not in who.content[0].text  # trimmed unless asked for
     sdk.get_identities.assert_called_once_with(usernames="a@x.org,b@x.org")
@@ -93,7 +96,11 @@ async def test_a_warden_allowlist_can_leave_identity_lookups_out(sdk):
     allow = {"allow": [{"tools": [A + "userinfo"]}]}
     async with connect(**allow) as c:
         assert not (await c.call_tool(A + "userinfo", {})).is_error
-        assert (await c.call_tool(A + "get_identities", {"ids": "i"})).is_error
+        assert (
+            await c.call_tool(
+                "call_read_method", {"method": A + "get_identities", "arguments": {"ids": "i"}}
+            )
+        ).is_error
         names = {t.name for t in (await c.list_tools()).tools}
     assert A + "get_identities" not in names
     assert sdk.get_identities.call_count == 0

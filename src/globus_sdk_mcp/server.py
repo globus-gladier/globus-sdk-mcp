@@ -15,6 +15,8 @@ from globus_sdk_mcp.policy import Policy
 from globus_sdk_mcp.resolver import catalog_resolver
 from globus_sdk_mcp.spec import ACCESS_LEVELS
 
+DEFAULT_SERVICES = ("auth", "transfer", "search", "flows", "compute")
+
 SERVER_INSTRUCTIONS = """\
 Use the Globus data platform to move and discover scientific datasets.
 
@@ -76,8 +78,31 @@ def create_server(
     return mcp
 
 
+def select_services(requested: Iterable[str] | None) -> list[str]:
+    """The services to load: the defaults if none are requested, every service for "all"."""
+    available = available_services()
+    names = list(requested or DEFAULT_SERVICES)
+    if "all" in names:
+        return available
+    unknown = sorted(set(names) - set(available))
+    if unknown:
+        raise ValueError(
+            f"Unknown service(s): {', '.join(unknown)}. Available: {', '.join(available)}"
+        )
+    return list(dict.fromkeys(names))
+
+
 def parse_arguments() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Globus SDK MCP Server")
+    parser.add_argument(
+        "--services",
+        nargs="+",
+        metavar="SERVICE",
+        help=(
+            f"Services to load, or 'all'. Available: {', '.join(available_services())}."
+            f" Defaults to: {' '.join(DEFAULT_SERVICES)}."
+        ),
+    )
     parser.add_argument(
         "--max-access",
         choices=ACCESS_LEVELS,
@@ -102,7 +127,11 @@ def main() -> None:
     # The config file may set its own ceiling; the stricter of the two applies.
     ceiling = warden.config.max_access or "destructive"
     level = min(args.max_access, ceiling, key=ACCESS_LEVELS.index)
-    create_server(available_services(), Policy(max_access=level), warden).run(transport="stdio")
+    try:
+        services = select_services(args.services)
+    except ValueError as err:
+        sys.exit(f"error: {err}")
+    create_server(services, Policy(max_access=level), warden).run(transport="stdio")
 
 
 if __name__ == "__main__":

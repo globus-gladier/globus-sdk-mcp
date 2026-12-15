@@ -34,7 +34,7 @@ def test_what_is_exposed_and_how():
     assert {e.method: (e.spec.access, e.spec.expose) for e in CATALOG.values()} == {
         "get_gcs_info": ("read", "deferred"),
         "get_endpoint": ("read", "deferred"),
-        "get_collection_list": ("read", "direct"),
+        "get_collection_list": ("read", "deferred"),
         "get_collection": ("read", "direct"),
         "get_storage_gateway_list": ("read", "deferred"),
         "get_storage_gateway": ("read", "deferred"),
@@ -107,7 +107,10 @@ def call(level: str, method: str, **arguments: Any) -> tuple[str, dict[str, Any]
 @pytest.mark.anyio
 async def test_the_client_is_built_for_the_host_and_the_host_is_not_sent_as_an_argument(sdk):
     async with connect() as c:
-        result = await c.call_tool(G + "get_collection_list", {"gcs_address": HOST})
+        result = await c.call_tool(
+            "call_read_method",
+            {"method": G + "get_collection_list", "arguments": {"gcs_address": HOST}},
+        )
     assert not result.is_error
     assert sdk.init == [(globus_sdk.GCSClient, {"gcs_address": HOST})]
     sdk.get_collection_list.assert_called_once_with()
@@ -120,7 +123,10 @@ async def test_only_listed_hosts_get_a_token(sdk):
             await c.call_tool(G + "get_collection", {"gcs_address": HOST, "collection_id": "c"})
         ).is_error
         for host in (OTHER, f"https://{HOST}", f"{HOST}/x", f"{OTHER}#{HOST}", ""):
-            result = await c.call_tool(G + "get_collection_list", {"gcs_address": host})
+            result = await c.call_tool(
+                "call_read_method",
+                {"method": G + "get_collection_list", "arguments": {"gcs_address": host}},
+            )
             assert refused(result), host
     assert len(sdk.init) == 1  # no client was even built for the others
 
@@ -128,7 +134,12 @@ async def test_only_listed_hosts_get_a_token(sdk):
 @pytest.mark.anyio
 async def test_host_names_match_regardless_of_case(sdk):
     async with connect(**rule(HOST.upper(), "read")) as c:
-        assert not (await c.call_tool(G + "get_collection_list", {"gcs_address": HOST})).is_error
+        assert not (
+            await c.call_tool(
+                "call_read_method",
+                {"method": G + "get_collection_list", "arguments": {"gcs_address": HOST}},
+            )
+        ).is_error
 
 
 @pytest.mark.anyio
@@ -144,13 +155,23 @@ async def test_managing_is_not_reading(sdk):
     async with connect(**rule(HOST, "manage")) as c:
         for managing in (create, delete, role):
             assert not (await c.call_tool(*managing)).is_error
-        assert refused(await c.call_tool(G + "get_collection_list", {"gcs_address": HOST}))
+        assert refused(
+            await c.call_tool(
+                "call_read_method",
+                {"method": G + "get_collection_list", "arguments": {"gcs_address": HOST}},
+            )
+        )
 
 
 @pytest.mark.anyio
 async def test_any_allows_every_host_at_its_access_level(sdk):
     async with connect(**rule("any", "read")) as c:
-        assert not (await c.call_tool(G + "get_collection_list", {"gcs_address": OTHER})).is_error
+        assert not (
+            await c.call_tool(
+                "call_read_method",
+                {"method": G + "get_collection_list", "arguments": {"gcs_address": OTHER}},
+            )
+        ).is_error
         create = call("write", "create_collection", gcs_address=OTHER, collection_data={})
         assert refused(await c.call_tool(*create))
 
@@ -158,7 +179,12 @@ async def test_any_allows_every_host_at_its_access_level(sdk):
 @pytest.mark.anyio
 async def test_nothing_is_checked_without_resources(sdk):
     async with connect() as c:
-        assert not (await c.call_tool(G + "get_collection_list", {"gcs_address": OTHER})).is_error
+        assert not (
+            await c.call_tool(
+                "call_read_method",
+                {"method": G + "get_collection_list", "arguments": {"gcs_address": OTHER}},
+            )
+        ).is_error
 
 
 def test_grants_name_the_host_and_how_it_is_used():

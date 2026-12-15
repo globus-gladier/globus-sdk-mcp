@@ -10,10 +10,10 @@ from typing import Annotated, Any
 
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
-from mcp.types import ToolAnnotations
+from mcp.types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import Field, ValidationError
 
-from globus_sdk_mcp.catalog import CatalogEntry, unknown_argument_hint
+from globus_sdk_mcp.catalog import CatalogEntry, input_schema, unknown_argument_hint
 from globus_sdk_mcp.context import GlobusContext
 from globus_sdk_mcp.core import invoke
 from globus_sdk_mcp.spec import ACCESS_LEVELS, Access
@@ -59,7 +59,7 @@ def describe(entry: CatalogEntry) -> dict[str, Any]:
         "access": entry.spec.access,
         "call_with": call_tool_name(entry.spec.access),
         "description": entry.spec.description,
-        "arguments_schema": entry.input_model.model_json_schema(),
+        "arguments_schema": input_schema(entry),
     }
 
 
@@ -74,7 +74,7 @@ def _format_validation_error(entry: CatalogEntry, e: ValidationError) -> str:
         problems.append(f"{loc}: {msg}")
     return (
         f"Invalid arguments for {entry.id}: {'; '.join(problems)}. "
-        f"Expected schema: {json.dumps(entry.input_model.model_json_schema())}"
+        f"Expected schema: {json.dumps(input_schema(entry))}"
     )
 
 
@@ -137,8 +137,12 @@ def register_meta(
 
     def describe_method(
         method: Annotated[str, Field(description="A method id from list_methods.")],
-    ) -> dict[str, Any]:
-        return describe(resolve(deferred, catalog, method))
+    ) -> CallToolResult:
+        # Compact JSON: the framework would pretty-print a returned dict, which nearly doubles the
+        # size of a large schema. The same document is kept as structured content.
+        doc = describe(resolve(deferred, catalog, method))
+        text = json.dumps(doc, separators=(",", ":"))
+        return CallToolResult(content=[TextContent(type="text", text=text)], structured_content=doc)
 
     mcp.add_tool(
         describe_method,

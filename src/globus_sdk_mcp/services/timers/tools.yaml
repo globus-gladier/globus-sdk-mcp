@@ -36,8 +36,8 @@ tools:
       DATA:
         type: array
         description: >-
-          One or more items to transfer. A directory is copied into destination_path
-          recursively; a file is copied to destination_path as the full destination file path.
+          Items to transfer. A directory is copied to destination_path recursively; a file to
+          destination_path as its full path.
         required: true
         min_length: 1
         items:
@@ -54,43 +54,43 @@ tools:
       sync_level:
         type: integer
         description: >-
-          Copy only files that are new or changed. 0: files missing at the destination;
-          1: also files whose size differs; 2: also files older at the destination;
-          3: also files whose checksums differ. Omit to copy everything.
+          Synchronize: copy only files that are new or changed, judged by the level. 0 (exists):
+          the file is missing at the destination; 1 (size): the destination size does not match
+          the source; 2 (mtime): the destination is older than the source; 3 (checksum): the
+          checksums do not match.
         minimum: 0
         maximum: 3
         extended: true
-      verify_checksum: {type: boolean, description: "After transfer, verify source and destination checksums and retry until they match. Default false.", extended: true}
+      verify_checksum: {type: boolean, description: "Verify checksums after transfer and retry until they match. Default false.", extended: true}
       preserve_timestamp: {type: boolean, description: "Preserve file modification times. Default false.", extended: true}
       encrypt_data: {type: boolean, description: "Encrypt the data channel. Default false.", extended: true}
       delete_destination_extra:
         type: boolean
         description: >-
-          DESTRUCTIVE. Delete files at the destination that are missing from the source or are
-          of a different type. Only applies to recursive directory transfers. Default false.
+          DESTRUCTIVE. Delete destination files that are missing from the source (recursive
+          directory transfers only). Default false.
         extended: true
-      skip_source_errors: {type: boolean, description: "Skip source files or directories that hit PERMISSION_DENIED, FILE_NOT_FOUND or AMBIGUOUS_PATH errors.", extended: true}
+      skip_source_errors: {type: boolean, description: "Skip source items that hit permission, not-found or ambiguous-path errors.", extended: true}
       fail_on_quota_errors: {type: boolean, description: Cancel the task if QUOTA_EXCEEDED errors are hit., extended: true}
       filter_rules:
         type: array
         description: >-
-          Up to 20 rules deciding what a recursive directory transfer includes. They are matched
-          in order, the first match wins, and items matching none are included. To transfer only
-          *.txt files: include name "*.txt" (type file), then exclude name "*" (type file).
+          Up to 20 include/exclude rules for a recursive transfer, first match wins, no match
+          includes. Only *.txt: include "*.txt" then exclude "*" (type file).
         max_length: 20
         extended: true
         items:
           method: {type: string, description: Whether items that match are transferred or skipped., enum: [include, exclude], required: true}
-          type: {type: string, description: "Apply only to files or directories (excluding a directory excludes its contents). Omit for both.", enum: [file, dir]}
-          name: {type: string, description: "Unix-style pattern for the item name (* ? [] [!]). May be omitted for type file when last_modified_min or last_modified_max is set."}
-          last_modified_min: {type: string, description: "Files modified on or after this time, as 'YYYY-MM-DD HH:MM:SS+00:00' (UTC). type must be file."}
-          last_modified_max: {type: string, description: "Files modified on or before this time, as 'YYYY-MM-DD HH:MM:SS+00:00' (UTC). type must be file."}
-      deadline: {type: string, description: "ISO 8601 datetime after which the task is cancelled if incomplete. Default: no deadline while it makes progress.", extended: true}
+          type: {type: string, description: "file or dir; omit for both.", enum: [file, dir]}
+          name: {type: string, description: "Unix-style name pattern (* ? [] [!])."}
+          last_modified_min: {type: string, description: "Modified on or after this UTC time, 'YYYY-MM-DD HH:MM:SS+00:00'. Files only."}
+          last_modified_max: {type: string, description: "Modified on or before this UTC time, 'YYYY-MM-DD HH:MM:SS+00:00'. Files only."}
+      deadline: {type: string, description: "ISO 8601 time after which an incomplete task is cancelled.", extended: true}
       notify_on_succeeded: {type: boolean, description: "Email the user when the task succeeds. Default true.", extended: true}
       notify_on_failed: {type: boolean, description: "Email the user when the task fails. Default true.", extended: true}
-      store_base_path_info: {type: boolean, description: "Store the parent directories of the first item with the task so they show in its details. Default false.", extended: true}
-      source_local_user: {type: string, description: Local account to map to on the source (Globus Connect Server v5 mapped collections only)., extended: true}
-      destination_local_user: {type: string, description: Local account to map to on the destination (Globus Connect Server v5 mapped collections only)., extended: true}
+      store_base_path_info: {type: boolean, description: "Store the first item's parent directories in the task details. Default false.", extended: true}
+      source_local_user: {type: string, description: Local account on the source (GCSv5 mapped collections only)., extended: true}
+      destination_local_user: {type: string, description: Local account on the destination (GCSv5 mapped collections only)., extended: true}
     response:
       fields: [timer]
 

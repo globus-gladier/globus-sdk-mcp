@@ -34,7 +34,7 @@ tools:
       List the collections on a Globus Connect Server install, mapped and guest. Use
       mapped_collection_id to list the guest collections of one mapped collection.
     access: read
-    expose: direct
+    expose: deferred
     params:
       gcs_address: {type: string, description: "Hostname of the install, e.g. abc123.data.globus.org (no https://).", required: true, gcs_endpoint: read}
       mapped_collection_id: {type: string, description: Only the guest collections of this mapped collection.}

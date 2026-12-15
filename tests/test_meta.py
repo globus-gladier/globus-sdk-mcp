@@ -1,3 +1,4 @@
+import json
 from dataclasses import replace
 from unittest.mock import Mock
 
@@ -101,7 +102,11 @@ async def test_unrestricted_list_has_no_restriction_note(mcp, client):
 
 @pytest.mark.anyio
 async def test_describe_returns_schema_and_call_tool(mcp, client):
-    out = await call(mcp, client, "describe_method", {"method": PREFIX + "submit_delete"})
+    result = await call(mcp, client, "describe_method", {"method": PREFIX + "submit_delete"})
+    out = result.structured_content
+    assert json.loads(result.content[0].text) == out
+    assert "\n" not in result.content[0].text  # compact, not indented
+    assert '"title"' not in result.content[0].text  # generated titles only repeat the names
     assert out["call_with"] == "call_destructive_method"
     assert set(out["arguments_schema"]["properties"]) == {
         "endpoint",

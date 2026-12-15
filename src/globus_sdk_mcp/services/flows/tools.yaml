@@ -14,7 +14,7 @@ tools:
       user can run or administer, and/or filter_fulltext to search by text. Use get_flow for a
       flow's input_schema before running it.
     access: read
-    expose: direct
+    expose: deferred
     params:
       filter_roles:
         type: string
@@ -39,7 +39,7 @@ tools:
       Get one flow. Its input_schema describes the body that run_flow needs; definition (opt-in)
       is the flow's steps.
     access: read
-    expose: direct
+    expose: deferred
     params:
       flow_id: {type: string, description: ID of the flow., required: true}
     response:
@@ -51,7 +51,7 @@ tools:
       List runs of flows that the user started or can see, newest first. Filter by flow and/or
       role. Use get_run for one run's result.
     access: read
-    expose: direct
+    expose: deferred
     params:
       filter_flow_id: {type: string, description: Only runs of these flows (comma-separated flow IDs).}
       filter_roles: {type: string, description: "Comma-separated roles the user must have on a run, e.g. run_owner."}
@@ -67,7 +67,7 @@ tools:
       Get one flow run: its status and, once it ends, its result in details. Use get_run_logs for
       the steps it took.
     access: read
-    expose: direct
+    expose: deferred
     params:
       run_id: {type: string, description: ID of the run., required: true}
       include_flow_description: {type: boolean, description: Also return a description of the flow the run belongs to., extended: true}
@@ -80,7 +80,7 @@ tools:
       List the log entries of a flow run: state transitions with their codes and descriptions.
       Use this to see why a run failed or how far it got.
     access: read
-    expose: direct
+    expose: deferred
     params:
       run_id: {type: string, description: ID of the run., required: true}
       limit: {type: integer, description: Maximum entries to return., minimum: 1, maximum: 100}
