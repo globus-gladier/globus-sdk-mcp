@@ -8,7 +8,7 @@ Warden can be found here: https://github.com/globus-gladier/globus-aps-mcp-warde
 
 Currently exposes most Globus SDK methods:
 
-- **Transfer:** search collections, list directories, submit transfers and deletes, and follow tasks.
+- **Transfer:** everything but Endpoint Manager and Subscription
 - **Flows:** flows methods, run methods
 - **Search:** basic search + admin
 - **Groups:** all current v2 groups ops

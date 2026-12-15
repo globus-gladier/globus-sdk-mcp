@@ -3,6 +3,7 @@
 from typing import Any
 
 import globus_sdk
+from globus_sdk.services.transfer import CreateTunnelData
 
 _MISSING = globus_sdk.MISSING
 
@@ -112,3 +113,108 @@ def task_events(
     if errors_only:
         kwargs["query_params"] = {"filter": "is_error:1"}
     return kwargs
+
+
+def _fields(**values: Any) -> dict[str, Any]:
+    """The given fields that are set."""
+    return {k: v for k, v in values.items() if v is not None}
+
+
+def bookmark(collection_id: str, path: str, name: str) -> dict[str, Any]:
+    return {"bookmark_data": {"endpoint_id": collection_id, "path": path, "name": name}}
+
+
+def bookmark_update(bookmark_id: str, name: str) -> dict[str, Any]:
+    return {"bookmark_id": bookmark_id, "bookmark_data": {"name": name}}
+
+
+def task_update(
+    task_id: str, label: str | None = None, deadline: str | None = None
+) -> dict[str, Any]:
+    return {"task_id": task_id, "data": _fields(label=label, deadline=deadline)}
+
+
+def shared_endpoint(
+    host_endpoint: str,
+    host_path: str,
+    display_name: str,
+    description: str | None = None,
+) -> dict[str, Any]:
+    """A guest collection document. `host_endpoint` is the collection that holds `host_path`."""
+    return {
+        "data": {
+            "DATA_TYPE": "shared_endpoint",
+            "host_endpoint": host_endpoint,
+            "host_path": host_path,
+            "display_name": display_name,
+            **_fields(description=description),
+        }
+    }
+
+
+def acl_rule(
+    endpoint_id: str,
+    path: str,
+    principal_type: str,
+    permissions: str,
+    principal: str | None = None,
+    notify_email: str | None = None,
+    notify_message: str | None = None,
+) -> dict[str, Any]:
+    return {
+        "endpoint_id": endpoint_id,
+        "rule_data": {
+            "DATA_TYPE": "access",
+            "path": path,
+            "principal_type": principal_type,
+            "principal": principal or "",
+            "permissions": permissions,
+            **_fields(notify_email=notify_email, notify_message=notify_message),
+        },
+    }
+
+
+def acl_rule_update(endpoint_id: str, rule_id: str, permissions: str) -> dict[str, Any]:
+    return {
+        "endpoint_id": endpoint_id,
+        "rule_id": rule_id,
+        "rule_data": {"DATA_TYPE": "access", "permissions": permissions},
+    }
+
+
+def role(endpoint_id: str, principal_type: str, principal: str, role: str) -> dict[str, Any]:
+    return {
+        "endpoint_id": endpoint_id,
+        "role_data": {
+            "DATA_TYPE": "role",
+            "principal_type": principal_type,
+            "principal": principal,
+            "role": role,
+        },
+    }
+
+
+def tunnel(
+    initiator_stream_access_point: str,
+    listener_stream_access_point: str,
+    label: str | None = None,
+    lifetime_mins: int | None = None,
+    restartable: bool | None = None,
+) -> dict[str, Any]:
+    return {
+        "data": CreateTunnelData(
+            initiator_stream_access_point,
+            listener_stream_access_point,
+            label=_opt(label),
+            lifetime_mins=_opt(lifetime_mins),
+            restartable=_opt(restartable),
+        )
+    }
+
+
+def tunnel_stop(tunnel_id: str) -> dict[str, Any]:
+    """Tunnels are stopped, not paused: the Transfer API's only update is state STOPPING."""
+    return {
+        "tunnel_id": tunnel_id,
+        "update_doc": {"data": {"type": "Tunnel", "attributes": {"state": "STOPPING"}}},
+    }

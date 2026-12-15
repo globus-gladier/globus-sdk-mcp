@@ -74,9 +74,10 @@ async def test_annotations_per_call_tool(mcp):
 @pytest.mark.anyio
 async def test_list_methods_lists_only_deferred_methods_one_line_each(mcp, client):
     out = await call(mcp, client, "list_methods", {})
-    assert out["count"] == 4
-    assert out["methods"][0] == (
+    assert out["count"] == len(out["methods"]) > 4
+    assert (
         f"{PREFIX}cancel_task [write]: Cancel a Globus Transfer task that has not yet completed."
+        in out["methods"]
     )
     assert not any("get_task" in m for m in out["methods"])  # direct tools are not listed
 
@@ -84,9 +85,11 @@ async def test_list_methods_lists_only_deferred_methods_one_line_each(mcp, clien
 @pytest.mark.anyio
 async def test_list_methods_filters_by_access_and_client(mcp, client):
     reads = await call(mcp, client, "list_methods", {"access": "read"})
-    assert [m.split(" ")[0] for m in reads["methods"]] == [PREFIX + "get_endpoint"]
-    none = await call(mcp, client, "list_methods", {"client": "TransferClient", "access": "read"})
-    assert none["count"] == 1
+    names = [m.split(" ")[0] for m in reads["methods"]]
+    assert PREFIX + "get_endpoint" in names and PREFIX + "cancel_task" not in names
+    assert all("[read]" in m for m in reads["methods"])
+    some = await call(mcp, client, "list_methods", {"client": "TransferClient", "access": "read"})
+    assert some["count"] == reads["count"]
     with pytest.raises(ToolError, match="Available: TransferClient"):
         await call(mcp, client, "list_methods", {"client": "NopeClient"})
 
@@ -203,10 +206,12 @@ async def test_restricted_server_lists_only_permitted_methods_and_says_why():
 
     mcp = create_server(["transfer"], Policy(max_access="read"))
     out = await call(mcp, Mock(), "list_methods", {})
-    assert out["methods"] == [
+    assert all("[read]" in m for m in out["methods"])
+    assert (
         f"{PREFIX}get_endpoint [read]: Get the details of a single Globus Transfer endpoint"
         " or collection."
-    ]
+    ) in out["methods"]
+    assert not any("cancel_task" in m for m in out["methods"])
     assert "only permits methods up to 'read'" in out["note"]
 
 

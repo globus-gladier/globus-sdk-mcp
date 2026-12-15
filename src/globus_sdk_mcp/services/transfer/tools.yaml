@@ -261,3 +261,380 @@ tools:
     response:
       fields: [task_id, code, message]
       extended_fields: [submission_id, resource, request_id]
+
+  # ---- files and tasks ----
+
+  operation_stat:
+    description: Get the details of one file or directory on a Globus Transfer collection.
+    access: read
+    params:
+      endpoint_id: {type: string, description: ID of the collection., required: true}
+      path: {type: string, description: Path of the file or directory., required: true, resource: {collection: endpoint_id, access: read}}
+      local_user: {type: string, description: Local username to act as (GCSv5 only)., extended: true}
+    response:
+      fields: [name, type, size, last_modified]
+      extended_fields: [link_target, user, group, permissions]
+
+  operation_rename:
+    description: >-
+      Rename or move a file or directory within one Globus Transfer collection. The old
+      path stops existing.
+    access: write
+    params:
+      endpoint_id: {type: string, description: ID of the collection., required: true}
+      oldpath: {type: string, description: Current path., required: true, resource: {collection: endpoint_id, access: write}}
+      newpath: {type: string, description: New path., required: true, resource: {collection: endpoint_id, access: write}}
+      local_user: {type: string, description: Local username to act as (GCSv5 only)., extended: true}
+    response:
+      fields: [code, message]
+
+  task_successful_transfers:
+    description: List the files a Globus Transfer task has transferred so far.
+    access: read
+    params:
+      task_id: {type: string, description: ID of the task., required: true}
+      marker: {type: string, description: "Paging marker returned by the previous call."}
+    response:
+      envelope: [next_marker]
+      fields: [source_path, destination_path]
+
+  task_skipped_errors:
+    description: List the files a Globus Transfer task skipped because of errors.
+    access: read
+    params:
+      task_id: {type: string, description: ID of the task., required: true}
+      marker: {type: string, description: "Paging marker returned by the previous call."}
+    response:
+      envelope: [next_marker]
+      fields: [error_code, source_path, destination_path]
+      extended_fields: [error_description]
+
+  task_pause_info:
+    description: Explain why a Globus Transfer task is paused, and which pause rules apply to it.
+    access: read
+    params:
+      task_id: {type: string, description: ID of the task., required: true}
+    response:
+      fields: [pause_rules, source_pause_message, destination_pause_message]
+      extended_fields: [source_pause_message_share_ids, destination_pause_message_share_ids]
+
+  update_task:
+    description: >-
+      Change the label or deadline of a Globus Transfer task that is still running. Nothing else
+      about a task can change.
+    access: write
+    builder: globus_sdk_mcp.services.transfer.builders:task_update
+    params:
+      task_id: {type: string, description: ID of the task., required: true}
+      label: {type: string, description: "New label (max 128 characters).", max_length: 128}
+      deadline: {type: string, description: "New ISO 8601 deadline."}
+    response:
+      fields: [code, message]
+
+  my_effective_pause_rule_list:
+    description: List the pause rules on a collection that apply to the user.
+    access: read
+    params:
+      endpoint_id: {type: string, description: ID of the collection., required: true}
+    response:
+      fields: [id, message, start_time, pause_ls, pause_mkdir, pause_rename, pause_task_transfer_read, pause_task_transfer_write, pause_task_delete]
+
+  endpoint_server_list:
+    description: List the servers of a Globus Connect Personal or legacy endpoint.
+    access: read
+    params:
+      endpoint_id: {type: string, description: ID of the endpoint., required: true}
+    response:
+      fields: [id, uri, hostname, port, scheme, is_connected]
+
+  get_endpoint_server:
+    description: Get one server of a Globus Connect Personal or legacy endpoint.
+    access: read
+    params:
+      endpoint_id: {type: string, description: ID of the endpoint., required: true}
+      server_id: {type: integer, description: ID of the server., required: true}
+    response:
+      fields: [id, uri, hostname, port, scheme, is_connected]
+
+  # ---- bookmarks ----
+
+  bookmark_list:
+    description: List the user's Globus Transfer bookmarks (saved collection paths).
+    access: read
+    params: {}
+    response:
+      fields: [id, name, endpoint_id, path, disable_verify]
+      extended_fields: [endpoint_display_name]
+
+  get_bookmark:
+    description: Get one Globus Transfer bookmark.
+    access: read
+    params:
+      bookmark_id: {type: string, description: ID of the bookmark., required: true}
+    response:
+      fields: [id, name, endpoint_id, path, disable_verify]
+      extended_fields: [endpoint_display_name]
+
+  create_bookmark:
+    description: Save a path on a collection as a named bookmark.
+    access: write
+    builder: globus_sdk_mcp.services.transfer.builders:bookmark
+    params:
+      collection_id: {type: string, description: ID of the collection., required: true}
+      path: {type: string, description: Path to save., required: true, resource: {collection: collection_id, access: read}}
+      name: {type: string, description: Name of the bookmark., required: true, max_length: 128}
+    response:
+      fields: [id, name, endpoint_id, path]
+
+  update_bookmark:
+    description: Rename a bookmark.
+    access: write
+    builder: globus_sdk_mcp.services.transfer.builders:bookmark_update
+    params:
+      bookmark_id: {type: string, description: ID of the bookmark., required: true}
+      name: {type: string, description: New name., required: true, max_length: 128}
+    response:
+      fields: [id, name, endpoint_id, path]
+
+  delete_bookmark:
+    description: Delete a bookmark. The collection and its data are unaffected.
+    access: write
+    params:
+      bookmark_id: {type: string, description: ID of the bookmark., required: true}
+    response:
+      fields: [code, message]
+
+  # ---- sharing: guest collections, access rules, roles ----
+  #
+  # Access rules and shares are tied to a path, which these tools check as a write on the
+  # collection (granting access to a path is as sensitive as writing to it). Operations that only
+  # name an existing rule, role or collection can't be tied to a path, so they are `unchecked`:
+  # a warden with a `resources` section refuses them.
+
+  my_shared_endpoint_list:
+    description: List the guest collections on a host collection that the user administers or manages access for.
+    access: read
+    params:
+      endpoint_id: {type: string, description: ID of the host collection., required: true}
+    response:
+      fields: &shared_fields [id, display_name, owner_string, host_path, host_endpoint_id]
+
+  get_shared_endpoint_list:
+    description: List all the guest collections on a host collection.
+    access: read
+    params:
+      endpoint_id: {type: string, description: ID of the host collection., required: true}
+      max_results: {type: integer, description: Maximum number of results to return., maximum: 1000}
+      next_token: {type: string, description: Paging token from the previous call.}
+    response:
+      envelope: [next_token, has_next_page]
+      fields: *shared_fields
+
+  create_shared_endpoint:
+    description: >-
+      Create a guest collection that shares a directory of a host collection. Nobody but the
+      owner can access it until access rules are added.
+    access: write
+    builder: globus_sdk_mcp.services.transfer.builders:shared_endpoint
+    params:
+      host_endpoint: {type: string, description: ID of the collection that holds the directory., required: true}
+      host_path: {type: string, description: Path of the directory to share., required: true, resource: {collection: host_endpoint, access: write}}
+      display_name: {type: string, description: Name of the new collection., required: true}
+      description: {type: string, description: Description of the new collection.}
+    response:
+      fields: [id, code, message]
+
+  endpoint_acl_list:
+    description: List the access rules (who can read or write which path) on a guest collection.
+    access: read
+    params:
+      endpoint_id: {type: string, description: ID of the guest collection., required: true}
+    response:
+      fields: &acl_fields [id, path, principal_type, principal, permissions]
+      extended_fields: [role_type, role_id, principal_name]
+
+  get_endpoint_acl_rule:
+    description: Get one access rule of a guest collection.
+    access: read
+    params:
+      endpoint_id: {type: string, description: ID of the guest collection., required: true}
+      rule_id: {type: string, description: ID of the rule., required: true}
+    response:
+      fields: *acl_fields
+      extended_fields: [role_type, role_id, principal_name]
+
+  add_endpoint_acl_rule:
+    description: >-
+      Give an identity, group or everyone access to a path of a guest collection. This shares the
+      data with others.
+    access: write
+    builder: globus_sdk_mcp.services.transfer.builders:acl_rule
+    params:
+      endpoint_id: {type: string, description: ID of the guest collection., required: true}
+      path: {type: string, description: "Directory to share, ending in a slash.", required: true, resource: {collection: endpoint_id, access: write}}
+      principal_type: {type: string, description: Who the rule is for., enum: [identity, group, all_authenticated_users, anonymous], required: true}
+      principal: {type: string, description: "The identity or group ID. Omit for all_authenticated_users and anonymous."}
+      permissions: {type: string, description: "r for read only, rw for read and write.", enum: [r, rw], required: true}
+      notify_email: {type: string, description: Email address to tell about the share.}
+      notify_message: {type: string, description: Message to include in that email.}
+    response:
+      fields: [access_id, code, message]
+
+  update_endpoint_acl_rule:
+    description: >-
+      Change the permissions of an existing access rule. A rule can't be tied to its path from its
+      ID, so this isn't checked against path rules.
+    access: write
+    unchecked: true
+    builder: globus_sdk_mcp.services.transfer.builders:acl_rule_update
+    params:
+      endpoint_id: {type: string, description: ID of the guest collection., required: true}
+      rule_id: {type: string, description: ID of the rule., required: true}
+      permissions: {type: string, description: "r for read only, rw for read and write.", enum: [r, rw], required: true}
+    response:
+      fields: [code, message]
+
+  delete_endpoint_acl_rule:
+    description: Remove an access rule, revoking the access it gave.
+    access: destructive
+    unchecked: true
+    params:
+      endpoint_id: {type: string, description: ID of the guest collection., required: true}
+      rule_id: {type: string, description: ID of the rule., required: true}
+    response:
+      fields: [code, message]
+
+  endpoint_role_list:
+    description: List the roles (administrator, access manager, ...) on a collection.
+    access: read
+    params:
+      endpoint_id: {type: string, description: ID of the collection., required: true}
+    response:
+      fields: &role_fields [id, role, principal_type, principal]
+
+  get_endpoint_role:
+    description: Get one role on a collection.
+    access: read
+    params:
+      endpoint_id: {type: string, description: ID of the collection., required: true}
+      role_id: {type: string, description: ID of the role., required: true}
+    response:
+      fields: *role_fields
+
+  add_endpoint_role:
+    description: >-
+      Give an identity or group a role on a collection, such as administrator or access manager.
+      Roles apply to the whole collection, not a path, so this isn't checked against path rules.
+    access: write
+    unchecked: true
+    builder: globus_sdk_mcp.services.transfer.builders:role
+    params:
+      endpoint_id: {type: string, description: ID of the collection., required: true}
+      principal_type: {type: string, description: Who gets the role., enum: [identity, group], required: true}
+      principal: {type: string, description: The identity or group ID., required: true}
+      role: {type: string, description: The role to give., enum: [administrator, access_manager, activity_manager, activity_monitor], required: true}
+    response:
+      fields: [id, code, message]
+
+  delete_endpoint_role:
+    description: Remove a role from a collection.
+    access: destructive
+    unchecked: true
+    params:
+      endpoint_id: {type: string, description: ID of the collection., required: true}
+      role_id: {type: string, description: ID of the role., required: true}
+    response:
+      fields: [code, message]
+
+  update_endpoint:
+    description: >-
+      Change settings of a collection with a partial endpoint document, such as
+      {"display_name": ...}. Can change who can see it. Not tied to a path, so path rules refuse it.
+    access: write
+    unchecked: true
+    params:
+      endpoint_id: {type: string, description: ID of the collection., required: true}
+      data: {type: object, description: The fields to change., required: true}
+    response:
+      fields: [code, message]
+
+  delete_endpoint:
+    description: >-
+      Delete a guest collection or endpoint. Its access rules go with it; the data on the host
+      is not removed.
+    access: destructive
+    unchecked: true
+    params:
+      endpoint_id: {type: string, description: ID of the collection or endpoint., required: true}
+    response:
+      fields: [code, message]
+
+  # ---- tunnels (beta in the Transfer API) ----
+  #
+  # Tunnels connect two stream access points over the network. No path or flow rule describes
+  # that, so everything that changes one is `unchecked` and refused under `resources`.
+
+  list_tunnels:
+    description: List the user's tunnels (beta).
+    access: read
+    params: {}
+    response:
+      items: data
+      fields: &tunnel_fields [id, attributes]
+
+  get_tunnel:
+    description: Get one tunnel (beta).
+    access: read
+    params:
+      tunnel_id: {type: string, description: ID of the tunnel., required: true}
+    response:
+      fields: [data]
+
+  get_tunnel_events:
+    description: List the events of a tunnel (beta).
+    access: read
+    params:
+      tunnel_id: {type: string, description: ID of the tunnel., required: true}
+    response:
+      fields: [data]
+
+  get_stream_access_point:
+    description: Get one stream access point, an end of a tunnel (beta).
+    access: read
+    params:
+      stream_ap_id: {type: string, description: ID of the stream access point., required: true}
+    response:
+      fields: [data]
+
+  create_tunnel:
+    description: Create a tunnel between two stream access points (beta).
+    access: write
+    unchecked: true
+    builder: globus_sdk_mcp.services.transfer.builders:tunnel
+    params:
+      initiator_stream_access_point: {type: string, description: ID of the stream access point that opens the connection., required: true}
+      listener_stream_access_point: {type: string, description: ID of the stream access point that accepts it., required: true}
+      label: {type: string, description: A label for the tunnel.}
+      lifetime_mins: {type: integer, description: Minutes until the tunnel expires., minimum: 1}
+      restartable: {type: boolean, description: Whether the tunnel can be restarted after it stops.}
+    response:
+      fields: [data]
+
+  update_tunnel:
+    description: Stop a running tunnel (beta). Stopping is the only change the API allows.
+    access: write
+    unchecked: true
+    builder: globus_sdk_mcp.services.transfer.builders:tunnel_stop
+    params:
+      tunnel_id: {type: string, description: ID of the tunnel to stop., required: true}
+    response:
+      fields: [data]
+
+  delete_tunnel:
+    description: Delete a stopped tunnel and its data (beta). A running tunnel must be stopped first.
+    access: destructive
+    unchecked: true
+    params:
+      tunnel_id: {type: string, description: ID of the tunnel., required: true}
+    response:
+      fields: [code, message]
