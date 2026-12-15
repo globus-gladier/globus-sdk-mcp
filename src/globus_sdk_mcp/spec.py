@@ -7,6 +7,9 @@ from pydantic import BaseModel, ConfigDict, model_validator
 Access = Literal["read", "write", "destructive"]
 ACCESS_LEVELS: tuple[Access, ...] = ("read", "write", "destructive")
 
+# Parameter markers for ids the warden has access-level rules for.
+GRANT_MARKS = ("index", "compute_endpoint", "function", "group")
+
 
 class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -55,10 +58,13 @@ class ParamSpec(_Strict):
     # a task to the endpoint, or run the function) or `manage` (change, lock, delete).
     compute_endpoint: Literal["run", "manage"] | None = None
     function: Literal["run", "manage"] | None = None
+    # A Globus group id: `read` (see it and its members), `members` (change its membership) or
+    # `manage` (change or delete the group).
+    group: Literal["read", "members", "manage"] | None = None
 
     @property
     def is_id(self) -> bool:
-        return bool(self.flow or self.index or self.compute_endpoint or self.function)
+        return bool(self.flow or any(getattr(self, kind) for kind in GRANT_MARKS))
 
     @model_validator(mode="after")
     def _check_items(self) -> "ParamSpec":
@@ -71,8 +77,7 @@ class ParamSpec(_Strict):
             raise ValueError("fields inside 'items' cannot be extended")
         if self.items and any(item.is_id for item in self.items.values()):
             raise ValueError("ids of flows, indices, endpoints etc. must be top-level parameters")
-        marked = self.flow or self.index or self.compute_endpoint or self.function
-        if marked and self.type != "string":
+        if self.is_id and self.type != "string":
             raise ValueError("only string parameters can be ids of flows, indices, endpoints, etc.")
         return self
 
@@ -101,7 +106,7 @@ class ToolSpec(_Strict):
     params: dict[str, ParamSpec] = {}
     # For tools that create something the warden has rules for: there is no id to check yet, so the
     # call is checked as managing a new one, which only an `any` rule with that access permits.
-    creates: Literal["index", "compute_endpoint", "function"] | None = None
+    creates: Literal["index", "compute_endpoint", "function", "group"] | None = None
     # Optional "module:function" escape hatch for methods that take rich SDK objects
     # (e.g. TransferData). It receives the validated tool params and returns SDK kwargs.
     builder: str | None = None

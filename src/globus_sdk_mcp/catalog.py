@@ -15,7 +15,7 @@ import globus_sdk
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, create_model
 
-from globus_sdk_mcp.spec import ParamSpec, ServiceSpec, ToolSpec
+from globus_sdk_mcp.spec import GRANT_MARKS, ParamSpec, ServiceSpec, ToolSpec
 
 SERVICES_DIR = Path(__file__).parent / "services"
 
@@ -123,7 +123,8 @@ def _check_resources(name: str, tool: ToolSpec) -> None:
 
 
 _INDEX_NAME = re.compile(r"(^|_)index_?ids?$")
-_CREATES = re.compile(r"(create|register)_\w*?(index|endpoint|function)$")
+_CREATES = re.compile(r"(create|register)_\w*?(index|endpoint|function|group)$")
+_GROUP_NAME = re.compile(r"(^|_)group_?ids?$")
 
 
 def _check_grants(name: str, method: str, client_cls: type, tool: ToolSpec) -> None:
@@ -132,13 +133,14 @@ def _check_grants(name: str, method: str, client_cls: type, tool: ToolSpec) -> N
     rules for that kind."""
     if tool.creates and tool.access == "read":
         raise ValueError(f"{name}: a tool that creates something can't be read access")
-    if _CREATES.fullmatch(method) and not tool.creates and "Compute" in client_cls.__name__:
+    managed = "Compute" in client_cls.__name__ or "Groups" in client_cls.__name__
+    if _CREATES.fullmatch(method) and not tool.creates and managed:
         raise ValueError(f"{name}: creating something needs a 'creates' declaration")
     if re.fullmatch(r"create_\w*index", method) and not tool.creates:
         raise ValueError(f"{name}: creating an index needs a 'creates' declaration")
     compute = "Compute" in client_cls.__name__
     for param, p in tool.params.items():
-        marks = [k for k in ("index", "compute_endpoint", "function") if getattr(p, k)]
+        marks = [k for k in GRANT_MARKS if getattr(p, k)]
         if len(marks) > 1:
             raise ValueError(f"{name}: {param!r} can't be more than one kind of id")
         if marks and (p.extended or not p.required):
@@ -147,6 +149,8 @@ def _check_grants(name: str, method: str, client_cls: type, tool: ToolSpec) -> N
             continue
         if _INDEX_NAME.search(param):
             raise ValueError(f"{name}: index id parameter {param!r} needs an 'index' declaration")
+        if "Groups" in client_cls.__name__ and _GROUP_NAME.search(param):
+            raise ValueError(f"{name}: group id parameter {param!r} needs a 'group' declaration")
         if compute and tool.access != "read" and param in ("endpoint_id", "function_id"):
             kind = "compute_endpoint" if param == "endpoint_id" else "function"
             raise ValueError(f"{name}: {param!r} needs a '{kind}' declaration")

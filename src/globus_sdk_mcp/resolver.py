@@ -17,13 +17,14 @@ from pydantic import ValidationError
 from globus_sdk_mcp.catalog import CatalogEntry
 from globus_sdk_mcp.core import call_arguments
 from globus_sdk_mcp.meta import DESCRIBE_TOOL, LIST_TOOL, call_tool_name, resolve
-from globus_sdk_mcp.spec import ACCESS_LEVELS, ParamSpec
+from globus_sdk_mcp.spec import ACCESS_LEVELS, GRANT_MARKS, ParamSpec
 
 # What a call that creates something is checked as: only an `any` rule with that access allows it.
 NEW = {
     "index": ("<new index>", "admin"),
     "compute_endpoint": ("<new compute endpoint>", "manage"),
     "function": ("<new function>", "manage"),
+    "group": ("<new group>", "manage"),
 }
 DIRECT = "direct"
 DEFERRED = "deferred"
@@ -97,7 +98,7 @@ def grants_for(entry: CatalogEntry, arguments: Mapping[str, Any]) -> tuple[Grant
         new_id, access = NEW[entry.spec.creates]
         grants.append(Grant(entry.spec.creates, new_id, access))
     for name, p in entry.spec.params.items():
-        for kind in ("index", "compute_endpoint", "function"):
+        for kind in GRANT_MARKS:
             if access := getattr(p, kind):
                 value = arguments.get(name)
                 grants.append(Grant(kind, value if isinstance(value, str) else "", access))

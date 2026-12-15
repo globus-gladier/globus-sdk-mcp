@@ -1,0 +1,114 @@
+client: GroupsClient
+
+# Globus Groups has two APIs: the current one (v2), which is all globus-sdk's GroupsClient talks to,
+# and a legacy one (v1) that the SDK has no client for. Only the current API is supported here;
+# there is nothing to configure and no legacy method to find. The SDK's GroupsManager is a wrapper
+# over this same client, so it is not wrapped separately; membership changes go through
+# batch_membership_action.
+#
+# Groups decide who can use data and services elsewhere in Globus, so changing a group or its
+# membership changes access. Every parameter holding a group id declares `group: read | members |
+# manage`, so the warden's `group` rules apply, and the server refuses to start if one is missing.
+# get_my_groups has no group id (it lists the user's own groups), so it is not limited by them.
+#
+# Not exposed: identity preferences, and the subscription tools (verifying a group as belonging to
+# a subscription, looking up a group by subscription).
+
+tools:
+  get_my_groups:
+    description: >-
+      List the Globus groups the user belongs to or has been invited to, with the user's own role
+      and status in each. Use statuses to include invitations or pending requests.
+    access: read
+    expose: direct
+    params:
+      statuses:
+        type: string
+        description: >-
+          Comma-separated membership statuses to include: active, invited, pending, rejected,
+          removed, left, declined. By default only active memberships.
+    response:
+      fields: [id, name, description, group_type, parent_id, my_memberships]
+      extended_fields: [enforce_session, session_limit, session_timeouts, policies]
+
+  get_group:
+    description: >-
+      Get one group's details. With include you can add its members (memberships), the user's own
+      memberships (my_memberships), its policies, the actions the user may take (allowed_actions)
+      and the ids of its subgroups (child_ids).
+    access: read
+    expose: direct
+    params:
+      group_id: {type: string, description: ID of the group., required: true, group: read}
+      include: {type: string, description: "Comma-separated extras: memberships, my_memberships, policies, allowed_actions, child_ids."}
+
+  get_group_policies:
+    description: "Get a group's policies: who can see it and its members, how people join, and whether it needs high assurance."
+    access: read
+    expose: deferred
+    params:
+      group_id: {type: string, description: ID of the group., required: true, group: read}
+
+  get_membership_fields:
+    description: Get the extra fields a group asks people to fill in when they join.
+    access: read
+    expose: deferred
+    params:
+      group_id: {type: string, description: ID of the group., required: true, group: read}
+
+  create_group:
+    description: >-
+      Create a new group owned by the user. data is {"name": ..., "description": ...} and optionally
+      "parent_id" to make it a subgroup of another group.
+    access: write
+    expose: deferred
+    creates: group
+    params:
+      data: {type: object, description: "The new group, e.g. {\"name\": \"My group\", \"description\": \"What it is for\"}.", required: true}
+
+  update_group:
+    description: Change a group's name, description or other details. data holds only the fields to change.
+    access: write
+    expose: deferred
+    params:
+      group_id: {type: string, description: ID of the group., required: true, group: manage}
+      data: {type: object, description: "The fields to change, e.g. {\"name\": \"New name\"}.", required: true}
+
+  set_group_policies:
+    description: >-
+      Set a group's policies: visibility of the group and of its members, how people can join, and
+      whether it requires high assurance. This replaces the policies, so send all of them.
+    access: write
+    expose: deferred
+    params:
+      group_id: {type: string, description: ID of the group., required: true, group: manage}
+      data: {type: object, description: The complete policies document., required: true}
+
+  set_membership_fields:
+    description: Set which extra fields a group asks people to fill in when they join.
+    access: write
+    expose: deferred
+    params:
+      group_id: {type: string, description: ID of the group., required: true, group: manage}
+      data: {type: object, description: The membership fields document., required: true}
+
+  batch_membership_action:
+    description: >-
+      Change several memberships of a group at once. actions maps an action to a list of items:
+      add and invite take {"identity_id": ..., "role": "member" | "manager" | "admin"}; change_role
+      takes the same; remove, approve, reject, accept, decline, join, leave and request_join take
+      {"identity_id": ...}. For example {"invite": [{"identity_id": "...", "role": "member"}]}. This
+      changes who has access to whatever the group controls, and giving the admin or manager role
+      gives control of the group.
+    access: write
+    expose: deferred
+    params:
+      group_id: {type: string, description: ID of the group., required: true, group: members}
+      actions: {type: object, description: "The actions to take, keyed by action name.", required: true}
+
+  delete_group:
+    description: Delete a group. Everything that granted access to the group's members loses it. This can't be undone.
+    access: destructive
+    expose: deferred
+    params:
+      group_id: {type: string, description: ID of the group to delete., required: true, group: manage}
