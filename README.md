@@ -9,13 +9,13 @@ Warden can be found here: https://github.com/globus-gladier/globus-aps-mcp-warde
 Currently exposes most Globus SDK methods:
 
 - **Transfer:** everything but Endpoint Manager and Subscription
-- **Flows:** flows methods, run methods
-- **Search:** basic search + admin
-- **Groups:** all current v2 groups ops
-- **GCS:** full coverage
-- **Timers:** full support, minus legacy calls
-- **Compute:** v3 compute methods
-- **Auth:** Only basic stuff. Client, scope and project management is not exposed.
+- **Flows:** all but creating, updating and deleting flows.
+- **Search:**: full support
+- **Groups:**: full v2 support
+- **GCS:** full support minus Storage gateways and credentials
+- **Timers:** full support minus legacy
+- **Compute:** full v3 support
+- **Auth:** Only userinfo, identity lookup and identity providers.
 
 
 ## Install
@@ -60,13 +60,14 @@ Omit `env` to log in as yourself. The flags after `globus-sdk-mcp` are described
 ```
 # from a checkout of this repository:
 uv run globus-sdk-mcp                           # default services, no restrictions, stdio transport
-uv run globus-sdk-mcp --services transfer flows # only these services (or `all`)
+uv run globus-sdk-mcp --services transfer flows # exactly these services (or `all`)
 uv run globus-sdk-mcp --max-access read         # read-only: write and destructive tools are not registered
 uv run globus-sdk-mcp --warden warden.tutorial-transfer.example.yaml  # only what the config allows
 ```
 
-`--max-access` and `--services` can be used together. If using Warden, provide `--max-access` in the
-Warden file instead.
+Default `--services`, includes auth, transfer, search, flows and compute.
+
+If using Warden, a Warden file can set its own `max_access`, and the stricter setting applies.
 
 ## Adding Limits to the MCP Server
 
@@ -89,19 +90,19 @@ can't be listed, described or called.
 
 ### Adding Limits with Warden
 
-Warden gives you an audit log, rate-limits, an allow-deny list for specific methods, and some
-payload restrictions for resources like specifying collection/paths.
+Warden gives you an audit log, rate-limits, approval rules, an allow-deny list for specific methods,
+and payload restrictions for some Globus resources such as collections and paths, Compute endpoints, functions, and some others.
 
 An example config is included: `warden.tutorial-transfer.example.yaml`.
 
 
 ### Context
 
-Context depends on which services or methods you configure. By default, uses ~7K tokens
-with default services and `--max-access read` Most methods are also `deferred`, such that
-they are not automatically loaded into context. The downside is your LLM may need to
-search for the methods it needs, but this is a nice easy middle-ground that provides
-broad access to tools without adding additional context.
+Context depends on which services or methods you configure. With the default services, the
+tool list takes roughly 7K tokens, or roughly 4K with `--max-access read`. Most methods are
+`deferred`, such that they are not automatically loaded into context. The downside is your
+LLM may need to search for the methods it needs, but this is a nice easy middle-ground that
+provides broad access to tools without adding additional context.
 
-If you want to minimize your context, use Warden to restrict down to only individual methods
-you want to use.
+If you want to minimize your context, use `--services` to load only the services you need, use 
+Warden to restrict down to only individual methods you want to use.
