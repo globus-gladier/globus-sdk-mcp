@@ -1,0 +1,50 @@
+client: AuthClient
+
+# Same conventions as services/transfer/tools.yaml. Only the basic identity lookups are here: who the
+# server is acting as, and who other identities are. Registering clients and scopes (resource
+# servers), projects, policies and consents are deliberately not exposed.
+#
+# Not offered: get_identities' `provision` option, which creates identities that don't exist yet.
+#
+# These return people's names and email addresses. Where that matters, leave them out of the
+# warden's `allow` list.
+
+tools:
+  userinfo:
+    description: >-
+      Get the identity this server is acting as: its id (sub), username and, when available, name,
+      email and organization. Use this to answer "who am I logged in as".
+    access: read
+    expose: direct
+    response:
+      fields: [sub, preferred_username, name, email, organization]
+      extended_fields: [identity_provider, identity_provider_display_name, last_authentication, identity_set]
+
+  get_identities:
+    description: >-
+      Look up Globus identities by username (such as name@uchicago.edu) or by id, to turn one into
+      the other or to find a person's name and organization. Give usernames or ids, not both; either
+      can be several values separated by commas. Identities that don't exist are not returned.
+    access: read
+    expose: direct
+    params:
+      usernames: {type: string, description: "Comma-separated usernames to look up, e.g. name@example.edu."}
+      ids: {type: string, description: Comma-separated identity ids to look up.}
+    response:
+      items: identities
+      fields: [id, username, name, email, organization, identity_provider, status]
+      extended_fields: [identity_type]
+
+  get_identity_providers:
+    description: >-
+      Look up identity providers (the institutions or services people log in with) by domain, such
+      as uchicago.edu, or by id. Give domains or ids, not both.
+    access: read
+    expose: deferred
+    params:
+      domains: {type: string, description: "Comma-separated domains to look up, e.g. uchicago.edu."}
+      ids: {type: string, description: Comma-separated identity provider ids to look up.}
+    response:
+      items: identity_providers
+      fields: [id, name, short_name, domains]
+      extended_fields: [alternative_names]
