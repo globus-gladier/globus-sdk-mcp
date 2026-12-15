@@ -5,14 +5,14 @@ from unittest.mock import Mock
 
 import globus_sdk
 import pytest
-from globus_aps_mcp_warden import IndexUse, Warden, WardenConfig
+from globus_aps_mcp_warden import Grant, Warden, WardenConfig
 from mcp.client import Client
 from pydantic import ValidationError
 
 from globus_sdk_mcp.catalog import entry_id, load_catalog, validate_tool
 from globus_sdk_mcp.core import shape_response
 from globus_sdk_mcp.policy import Policy
-from globus_sdk_mcp.resolver import indices_for
+from globus_sdk_mcp.resolver import grants_for
 from globus_sdk_mcp.server import create_server
 from globus_sdk_mcp.spec import ParamSpec
 
@@ -60,7 +60,7 @@ def test_every_tool_declares_how_it_uses_its_index():
         if e.spec.access == "read":
             assert marks <= {"read"}, e.id
         elif e.method == "create_index":
-            assert not marks and e.spec.creates_index
+            assert not marks and e.spec.creates == "index"
         elif e.method in ADMIN:
             assert marks == {"admin"}, e.id
         else:
@@ -137,8 +137,8 @@ async def test_creating_an_index_needs_admin_on_any_index(sdk):
 
 def test_a_create_index_tool_must_say_so():
     e = entry("create_index")
-    tool = e.spec.model_copy(update={"creates_index": False})
-    with pytest.raises(ValueError, match="creates_index: true"):
+    tool = e.spec.model_copy(update={"creates": None})
+    with pytest.raises(ValueError, match="needs a .creates. declaration"):
         validate_tool(e.client_cls, e.method, tool)
 
 
@@ -263,16 +263,16 @@ async def test_without_resources_nothing_is_checked(sdk):
 
 
 def test_indices_come_from_the_marked_parameters_with_their_access():
-    assert indices_for(entry("search"), {"index_id": I1, "q": "x"}) == (IndexUse(I1, "read"),)
-    assert indices_for(entry("delete_subject"), {"index_id": I1, "subject": "s"}) == (
-        IndexUse(I1, "write"),
+    assert grants_for(entry("search"), {"index_id": I1, "q": "x"}) == (Grant("index", I1, "read"),)
+    assert grants_for(entry("delete_subject"), {"index_id": I1, "subject": "s"}) == (
+        Grant("index", I1, "write"),
     )
-    assert indices_for(entry("index_list"), {}) == ()
-    assert indices_for(entry("delete_index"), {"index_id": I1}) == (IndexUse(I1, "admin"),)
-    assert indices_for(entry("create_index"), {"display_name": "n"}) == (
-        IndexUse("<new index>", "admin"),
+    assert grants_for(entry("index_list"), {}) == ()
+    assert grants_for(entry("delete_index"), {"index_id": I1}) == (Grant("index", I1, "admin"),)
+    assert grants_for(entry("create_index"), {"display_name": "n"}) == (
+        Grant("index", "<new index>", "admin"),
     )
-    assert indices_for(entry("search"), {"index_id": 5}) == (IndexUse("", "read"),)
+    assert grants_for(entry("search"), {"index_id": 5}) == (Grant("index", "", "read"),)
 
 
 def test_an_index_parameter_without_a_declaration_fails_at_startup():

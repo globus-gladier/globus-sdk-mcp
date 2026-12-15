@@ -30,7 +30,8 @@ class ParamSpec(_Strict):
     # For `type: array`: either the fields of each object in the list (itself a mapping of
     # ParamSpecs), or `item_type` for a list of plain values.
     items: dict[str, "ParamSpec"] | None = None
-    item_type: Literal["string", "integer", "number", "boolean"] | None = None
+    # `any` is a list of mixed JSON values (such as a function's positional arguments).
+    item_type: Literal["string", "integer", "number", "boolean", "any"] | None = None
     description: str
     required: bool = False
     default: Any = None
@@ -50,6 +51,14 @@ class ParamSpec(_Strict):
     # (deleting entries counts as writing; changing the index or its roles is admin), so the
     # warden can check it against index rules.
     index: Literal["read", "write", "admin"] | None = None
+    # Likewise for the id of a Compute endpoint or function, and how the call uses it: `run` (send
+    # a task to the endpoint, or run the function) or `manage` (change, lock, delete).
+    compute_endpoint: Literal["run", "manage"] | None = None
+    function: Literal["run", "manage"] | None = None
+
+    @property
+    def is_id(self) -> bool:
+        return bool(self.flow or self.index or self.compute_endpoint or self.function)
 
     @model_validator(mode="after")
     def _check_items(self) -> "ParamSpec":
@@ -60,10 +69,11 @@ class ParamSpec(_Strict):
             )
         if self.items and any(item.extended for item in self.items.values()):
             raise ValueError("fields inside 'items' cannot be extended")
-        if self.items and any(item.flow or item.index for item in self.items.values()):
-            raise ValueError("flow and index ids must be top-level parameters, not in 'items'")
-        if (self.flow or self.index) and self.type != "string":
-            raise ValueError("only string parameters can be flow or index ids")
+        if self.items and any(item.is_id for item in self.items.values()):
+            raise ValueError("ids of flows, indices, endpoints etc. must be top-level parameters")
+        marked = self.flow or self.index or self.compute_endpoint or self.function
+        if marked and self.type != "string":
+            raise ValueError("only string parameters can be ids of flows, indices, endpoints, etc.")
         return self
 
 
@@ -89,13 +99,16 @@ class ToolSpec(_Strict):
     # direct: registered as its own MCP tool. deferred: reachable only through the meta-tools.
     expose: Literal["direct", "deferred"] = "deferred"
     params: dict[str, ParamSpec] = {}
-    # For tools that create a search index: there is no index id to check yet, so the call is
-    # checked as admin access to a new index, which only an `index: any` rule with admin permits.
-    creates_index: bool = False
+    # For tools that create something the warden has rules for: there is no id to check yet, so the
+    # call is checked as managing a new one, which only an `any` rule with that access permits.
+    creates: Literal["index", "compute_endpoint", "function"] | None = None
     # Optional "module:function" escape hatch for methods that take rich SDK objects
     # (e.g. TransferData). It receives the validated tool params and returns SDK kwargs.
     builder: str | None = None
     response: ResponseSpec = ResponseSpec()
+    # Optional "module:function" run on the SDK's response data before it is shaped, for results
+    # that need decoding (Compute task results).
+    postprocess: str | None = None
 
     @property
     def summary(self) -> str:

@@ -10,7 +10,7 @@ running anything, and until then the warden still treats it as no safer than its
 from collections.abc import Mapping
 from typing import Any
 
-from globus_aps_mcp_warden import IndexUse, Resolver, Resource, ToolCall
+from globus_aps_mcp_warden import Grant, Resolver, Resource, ToolCall
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import ValidationError
 
@@ -19,8 +19,12 @@ from globus_sdk_mcp.core import call_arguments
 from globus_sdk_mcp.meta import DESCRIBE_TOOL, LIST_TOOL, call_tool_name, resolve
 from globus_sdk_mcp.spec import ACCESS_LEVELS, ParamSpec
 
-# What a call that creates an index is checked as: only `index: any` with admin allows it.
-NEW_INDEX = "<new index>"
+# What a call that creates something is checked as: only an `any` rule with that access allows it.
+NEW = {
+    "index": ("<new index>", "admin"),
+    "compute_endpoint": ("<new compute endpoint>", "manage"),
+    "function": ("<new function>", "manage"),
+}
 DIRECT = "direct"
 DEFERRED = "deferred"
 
@@ -84,15 +88,20 @@ def flows_for(entry: CatalogEntry, arguments: Mapping[str, Any]) -> tuple[str, .
     return tuple(ids)
 
 
-def indices_for(entry: CatalogEntry, arguments: Mapping[str, Any]) -> tuple[IndexUse, ...]:
-    """The search indices a call to `entry` will read or write, from the parameters marked
-    `index`. A value that isn't a string becomes "", which no rule lists."""
-    uses: list[IndexUse] = [IndexUse(NEW_INDEX, "admin")] if entry.spec.creates_index else []
+def grants_for(entry: CatalogEntry, arguments: Mapping[str, Any]) -> tuple[Grant, ...]:
+    """The search indices, Compute endpoints and functions a call to `entry` uses, from the
+    parameters marked with how they are used. A value that isn't a string becomes "", which no
+    rule lists."""
+    grants: list[Grant] = []
+    if entry.spec.creates:
+        new_id, access = NEW[entry.spec.creates]
+        grants.append(Grant(entry.spec.creates, new_id, access))
     for name, p in entry.spec.params.items():
-        if p.index:
-            value = arguments.get(name)
-            uses.append(IndexUse(value if isinstance(value, str) else "", p.index))
-    return tuple(uses)
+        for kind in ("index", "compute_endpoint", "function"):
+            if access := getattr(p, kind):
+                value = arguments.get(name)
+                grants.append(Grant(kind, value if isinstance(value, str) else "", access))
+    return tuple(grants)
 
 
 def _flat(arguments: Mapping[str, Any]) -> dict[str, Any]:
@@ -124,7 +133,7 @@ def catalog_resolver(catalog: dict[str, CatalogEntry]) -> Resolver:
             via=via,
             resources=resources_for(entry, effective),
             flows=flows_for(entry, effective),
-            indices=indices_for(entry, effective),
+            grants=grants_for(entry, effective),
         )
 
     async def resolver(name: str, arguments: Mapping[str, Any]) -> ToolCall | None:

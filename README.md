@@ -11,6 +11,7 @@ Currently exposes the Globus SDK transfer, flows and search methods. Working on 
 - **Transfer:** search collections, list directories, submit transfers and deletes, and follow tasks.
 - **Flows:** flows methods, run methods
 - **Search:** basic search operations + admin
+- **Compute:** v3 compute methods
 - **Auth:** Only basic stuff. Client, scope and project management is not exposed.
 
 ## Install

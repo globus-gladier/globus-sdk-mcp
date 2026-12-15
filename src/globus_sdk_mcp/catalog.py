@@ -31,6 +31,7 @@ _PY_TYPES: dict[str, Any] = {
     "number": float,
     "boolean": bool,
     "object": dict[str, Any],
+    "any": Any,
 }
 
 
@@ -48,6 +49,7 @@ class CatalogEntry:
     builder: Callable[..., dict[str, Any]] | None
     # Client constructor argument -> the tool parameter that supplies it (see ServiceSpec).
     client_args: dict[str, str]
+    postprocess: Callable[[Any], Any] | None = None
 
     @property
     def basic_params(self) -> list[str]:
@@ -121,20 +123,33 @@ def _check_resources(name: str, tool: ToolSpec) -> None:
 
 
 _INDEX_NAME = re.compile(r"(^|_)index_?ids?$")
+_CREATES = re.compile(r"(create|register)_\w*?(index|endpoint|function)$")
 
 
-def _check_indices(name: str, method: str, tool: ToolSpec) -> None:
-    """Every search index parameter must say how the call uses the index, or it would silently
-    escape the warden's index rules."""
-    if tool.creates_index and tool.access == "read":
-        raise ValueError(f"{name}: a tool that creates an index can't be read access")
-    if re.fullmatch(r"create_\w*index", method) and not tool.creates_index:
-        raise ValueError(f"{name}: creating an index needs 'creates_index: true'")
+def _check_grants(name: str, method: str, client_cls: type, tool: ToolSpec) -> None:
+    """Every parameter holding the id of a search index, or of a Compute endpoint or function that
+    a tool acts on, must say how the call uses it. Otherwise it would silently escape the warden's
+    rules for that kind."""
+    if tool.creates and tool.access == "read":
+        raise ValueError(f"{name}: a tool that creates something can't be read access")
+    if _CREATES.fullmatch(method) and not tool.creates and "Compute" in client_cls.__name__:
+        raise ValueError(f"{name}: creating something needs a 'creates' declaration")
+    if re.fullmatch(r"create_\w*index", method) and not tool.creates:
+        raise ValueError(f"{name}: creating an index needs a 'creates' declaration")
+    compute = "Compute" in client_cls.__name__
     for param, p in tool.params.items():
-        if p.index and (p.extended or not p.required):
-            raise ValueError(f"{name}: index id {param!r} must be required and not extended")
-        if p.type == "string" and _INDEX_NAME.search(param) and p.index is None:
+        marks = [k for k in ("index", "compute_endpoint", "function") if getattr(p, k)]
+        if len(marks) > 1:
+            raise ValueError(f"{name}: {param!r} can't be more than one kind of id")
+        if marks and (p.extended or not p.required):
+            raise ValueError(f"{name}: id {param!r} must be required and not extended")
+        if p.type != "string" or marks:
+            continue
+        if _INDEX_NAME.search(param):
             raise ValueError(f"{name}: index id parameter {param!r} needs an 'index' declaration")
+        if compute and tool.access != "read" and param in ("endpoint_id", "function_id"):
+            kind = "compute_endpoint" if param == "endpoint_id" else "function"
+            raise ValueError(f"{name}: {param!r} needs a '{kind}' declaration")
 
 
 _FLOW_NAME = re.compile(r"(^|_)flow_?ids?$")
@@ -177,7 +192,7 @@ def validate_tool(
             raise ValueError(f"{name}: client argument {arg!r}: {param!r} must be a string")
     _check_resources(name, tool)
     _check_flows(name, tool, client_args)
-    _check_indices(name, method, tool)
+    _check_grants(name, method, client_cls, tool)
     if tool.builder:
         return  # the builder owns the SDK call shape
     sdk_params = inspect.signature(sdk_method).parameters
@@ -284,6 +299,11 @@ def _build_entry(
         module_name, _, func_name = tool.builder.partition(":")
         builder = getattr(importlib.import_module(module_name), func_name)
 
+    postprocess = None
+    if tool.postprocess:
+        module_name, _, func_name = tool.postprocess.partition(":")
+        postprocess = getattr(importlib.import_module(module_name), func_name)
+
     return CatalogEntry(
         id=id,
         service=service,
@@ -294,4 +314,5 @@ def _build_entry(
         input_model=create_model(id, __config__=_STRICT, **fields),  # type: ignore[call-overload]
         builder=builder,
         client_args=client_args,
+        postprocess=postprocess,
     )

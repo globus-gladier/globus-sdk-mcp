@@ -62,7 +62,8 @@ def invoke(ctx: Context[GlobusContext], entry: CatalogEntry, params: BaseModel) 
                 " configuration problem, not something to retry."
             )
         raise ToolError(message) from e
-    return shape_response(res.data, entry.spec.response, extra_fields)
+    data = entry.postprocess(res.data) if entry.postprocess else res.data
+    return shape_response(data, entry.spec.response, extra_fields)
 
 
 def _call_with_consent(method: Any, client: Any, kwargs: dict[str, Any]) -> Any:
@@ -82,9 +83,11 @@ def _project(obj: dict[str, Any], fields: list[str]) -> dict[str, Any]:
 
 
 def shape_response(
-    data: dict[str, Any], spec: ResponseSpec, extra_fields: list[str] | None = None
+    data: dict[str, Any] | list[Any], spec: ResponseSpec, extra_fields: list[str] | None = None
 ) -> dict[str, Any]:
     fields = [*spec.fields, *(extra_fields or [])] if spec.fields else []
+    if isinstance(data, list):  # some services answer with a bare list
+        return {"data": [_project(item, fields) for item in data]}
     if spec.items in data:
         out = {k: data[k] for k in spec.envelope if k in data}
         out["data"] = [_project(item, fields) for item in data[spec.items]]

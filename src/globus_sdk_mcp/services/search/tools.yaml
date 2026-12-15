@@ -5,7 +5,7 @@ client: SearchClient
 # the server refuses to start if one is missing.
 #
 # Index administration (creating, updating, deleting and reopening indices, and managing roles) is
-# `index: admin`. Creating an index has no id to check yet, so it is `creates_index: true` and the
+# `index: admin`. Creating an index has no id to check yet, so it is `creates: index` and the
 # warden treats it as admin access to a new index, which only an `index: any` rule with admin allows.
 #
 # Not limited by index rules: index_list (it lists what the identity can see) and get_task (it
@@ -182,7 +182,7 @@ tools:
       small and short-lived; the response's id is the new index's id.
     access: write
     expose: deferred
-    creates_index: true
+    creates: index
     params:
       display_name: {type: string, description: A name for the index., required: true}
       description: {type: string, description: A description of what the index holds., required: true}

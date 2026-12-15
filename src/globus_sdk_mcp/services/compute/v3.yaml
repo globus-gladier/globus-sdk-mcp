@@ -1,0 +1,74 @@
+client: ComputeClientV3
+
+# Sending tasks to endpoints, and registering and changing them. Only the current (v3) Compute API
+# is supported, so there is no way to look up a task or its result here.
+#
+# Registering a function uploads code that can then run on any endpoint that allows it, and
+# registering an endpoint adds a place to run tasks, so both are destructive: they are the way
+# arbitrary code gets onto a system. Neither has an id yet, so the warden checks them as managing
+# a new one (`creates:`), which only a `function: any` / `compute_endpoint: any` rule with `manage`
+# allows.
+
+tools:
+  submit:
+    description: >-
+      Run a registered function once on a Compute endpoint, as an asynchronous task, and return the
+      task_id. args are its positional arguments and kwargs its keyword arguments, as plain JSON.
+      The result is requested as JSON; this server can't look tasks up, so it is read elsewhere (for example with the globus-compute-sdk). Which endpoints and functions may be
+      used is decided by this server's configuration.
+    access: write
+    expose: direct
+    builder: globus_sdk_mcp.services.compute.builders:submit_data
+    params:
+      endpoint_id: {type: string, description: ID of the endpoint to run on., required: true, compute_endpoint: run}
+      function_id: {type: string, description: ID of the registered function to run., required: true, function: run}
+      args: {type: array, item_type: any, description: "The function's positional arguments, as a JSON list."}
+      kwargs: {type: object, description: "The function's keyword arguments, as a JSON object."}
+      user_endpoint_config: {type: object, description: "Settings for a multi-user endpoint, such as {\"account_id\": ...}; what is allowed is up to the endpoint's administrators.", extended: true}
+      resource_specification: {type: object, description: "Resources for the task, if the endpoint supports it.", extended: true}
+
+  get_endpoint_allowlist:
+    description: List the ids of the functions an endpoint allows to run. An empty list means it allows any.
+    access: read
+    expose: deferred
+    params:
+      endpoint_id: {type: string, description: ID of the endpoint., required: true}
+
+  lock_endpoint:
+    description: Temporarily block new registration requests for an endpoint.
+    access: write
+    expose: deferred
+    params:
+      endpoint_id: {type: string, description: ID of the endpoint., required: true, compute_endpoint: manage}
+
+  update_endpoint:
+    description: >-
+      Change an endpoint's registration document, such as its name, whether it is public, or which
+      functions it allows (allowed_functions). Changing who or what may run on an endpoint widens or
+      narrows what can execute there.
+    access: write
+    expose: deferred
+    params:
+      endpoint_id: {type: string, description: ID of the endpoint., required: true, compute_endpoint: manage}
+      data: {type: object, description: The fields to change., required: true}
+
+  register_endpoint:
+    description: >-
+      Register a new Compute endpoint with the service. Endpoints normally register themselves when
+      started, so this is rarely needed. data is the endpoint registration document.
+    access: destructive
+    expose: deferred
+    creates: compute_endpoint
+    params:
+      data: {type: object, description: The endpoint registration document., required: true}
+
+  register_function:
+    description: >-
+      Register a new Compute function: data is the function registration document, including its
+      serialized code. Registered code can then be run on any endpoint that allows it, so this is
+      how new code reaches a system. The response's function_id is what submit takes.
+    access: destructive
+    expose: deferred
+    creates: function
+    params:
+      data: {type: object, description: The function registration document., required: true}
