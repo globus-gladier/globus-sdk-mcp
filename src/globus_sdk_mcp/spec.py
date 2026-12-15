@@ -47,8 +47,9 @@ class ParamSpec(_Strict):
     # a flow is allowed or refused.
     flow: bool = False
     # Marks a top-level string parameter as the id of a search index, and how the call uses it
-    # (deleting entries counts as writing), so the warden can check it against index rules.
-    index: Literal["read", "write"] | None = None
+    # (deleting entries counts as writing; changing the index or its roles is admin), so the
+    # warden can check it against index rules.
+    index: Literal["read", "write", "admin"] | None = None
 
     @model_validator(mode="after")
     def _check_items(self) -> "ParamSpec":
@@ -88,6 +89,9 @@ class ToolSpec(_Strict):
     # direct: registered as its own MCP tool. deferred: reachable only through the meta-tools.
     expose: Literal["direct", "deferred"] = "deferred"
     params: dict[str, ParamSpec] = {}
+    # For tools that create a search index: there is no index id to check yet, so the call is
+    # checked as admin access to a new index, which only an `index: any` rule with admin permits.
+    creates_index: bool = False
     # Optional "module:function" escape hatch for methods that take rich SDK objects
     # (e.g. TransferData). It receives the validated tool params and returns SDK kwargs.
     builder: str | None = None

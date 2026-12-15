@@ -4,7 +4,9 @@ client: SearchClient
 # `index: read | write` (deleting entries counts as writing), so the warden's index rules apply;
 # the server refuses to start if one is missing.
 #
-# Not exposed: creating, updating, reopening or deleting indices, and managing roles.
+# Index administration (creating, updating, deleting and reopening indices, and managing roles) is
+# `index: admin`. Creating an index has no id to check yet, so it is `creates_index: true` and the
+# warden treats it as admin access to a new index, which only an `index: any` rule with admin allows.
 #
 # Not limited by index rules: index_list (it lists what the identity can see) and get_task (it
 # takes a task id, not an index id; it shows an ingest or delete task's status, not index content).
@@ -173,3 +175,64 @@ tools:
     params:
       index_id: {type: string, description: ID of the index., required: true, index: write}
       data: {type: object, description: "The query document, e.g. {\"q\": \"title:draft\", \"filters\": [...]}.", required: true}
+
+  create_index:
+    description: >-
+      Create a new Globus Search index owned by the user. New indices are trial indices, which are
+      small and short-lived; the response's id is the new index's id.
+    access: write
+    expose: deferred
+    creates_index: true
+    params:
+      display_name: {type: string, description: A name for the index., required: true}
+      description: {type: string, description: A description of what the index holds., required: true}
+    response:
+      fields: [id, display_name, description, status, is_trial]
+
+  update_index:
+    description: Change an index's display name and/or description.
+    access: write
+    expose: deferred
+    params:
+      index_id: {type: string, description: ID of the index., required: true, index: admin}
+      display_name: {type: string, description: The new name.}
+      description: {type: string, description: The new description.}
+    response:
+      fields: [id, display_name, description, status]
+
+  reopen_index:
+    description: Cancel the deletion of an index that was marked for deletion, while it is still recoverable (non-trial indices, for 30 days).
+    access: write
+    expose: deferred
+    params:
+      index_id: {type: string, description: ID of the index., required: true, index: admin}
+
+  delete_index:
+    description: >-
+      Mark an index for deletion. Its pending tasks are cancelled and its data is deleted later: a
+      trial index within minutes, with no way back, and any other index after 30 days, during which
+      reopen_index can undo it.
+    access: destructive
+    expose: deferred
+    params:
+      index_id: {type: string, description: ID of the index., required: true, index: admin}
+
+  create_role:
+    description: >-
+      Give someone a role on an index. data is {"role_name": "owner" | "admin" | "writer",
+      "principal": a Principal URN such as urn:globus:auth:identity:<id> or urn:globus:groups:id:<id>}.
+      Owners and admins can change the index and its roles, and writers can ingest and delete entries,
+      so this widens who can alter the index. The user needs the owner or admin role to do this.
+    access: write
+    expose: deferred
+    params:
+      index_id: {type: string, description: ID of the index., required: true, index: admin}
+      data: {type: object, description: "The role: {\"role_name\": ..., \"principal\": ...}.", required: true}
+
+  delete_role:
+    description: Remove a role from an index. The last owner of an index can't be removed. The id is the role's id from get_role_list.
+    access: write
+    expose: deferred
+    params:
+      index_id: {type: string, description: ID of the index., required: true, index: admin}
+      role_id: {type: string, description: ID of the role to remove., required: true}

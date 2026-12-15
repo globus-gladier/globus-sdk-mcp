@@ -10,7 +10,7 @@ Currently exposes the Globus SDK transfer, flows and search methods. Working on 
 
 - **Transfer:** search collections, list directories, submit transfers and deletes, and follow tasks.
 - **Flows:** flows methods, run methods
-- **Search:** Everything but admin stuff
+- **Search:** basic search operations + admin
 
 ## Install
 

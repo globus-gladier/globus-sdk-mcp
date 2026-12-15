@@ -19,6 +19,8 @@ from globus_sdk_mcp.core import call_arguments
 from globus_sdk_mcp.meta import DESCRIBE_TOOL, LIST_TOOL, call_tool_name, resolve
 from globus_sdk_mcp.spec import ACCESS_LEVELS, ParamSpec
 
+# What a call that creates an index is checked as: only `index: any` with admin allows it.
+NEW_INDEX = "<new index>"
 DIRECT = "direct"
 DEFERRED = "deferred"
 
@@ -85,7 +87,7 @@ def flows_for(entry: CatalogEntry, arguments: Mapping[str, Any]) -> tuple[str, .
 def indices_for(entry: CatalogEntry, arguments: Mapping[str, Any]) -> tuple[IndexUse, ...]:
     """The search indices a call to `entry` will read or write, from the parameters marked
     `index`. A value that isn't a string becomes "", which no rule lists."""
-    uses: list[IndexUse] = []
+    uses: list[IndexUse] = [IndexUse(NEW_INDEX, "admin")] if entry.spec.creates_index else []
     for name, p in entry.spec.params.items():
         if p.index:
             value = arguments.get(name)

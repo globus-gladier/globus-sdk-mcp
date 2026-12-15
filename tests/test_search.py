@@ -39,22 +39,30 @@ def test_what_is_exposed_and_how():
         "search",
         "post_search",
     }
-    assert {m for m, (a, _) in levels.items() if a == "write"} == {"ingest"}
     assert {m for m, (a, _) in levels.items() if a == "destructive"} == {
         "delete_entry",
         "delete_subject",
         "batch_delete_by_subject",
         "delete_by_query",
+        "delete_index",
     }
-    # Index administration is deliberately absent.
-    assert not {"create_index", "delete_index", "update_index", "create_role"} & set(levels)
+    admin = {"create_index", "update_index", "reopen_index", "create_role", "delete_role"}
+    assert admin <= {m for m, (a, _) in levels.items() if a == "write"}
+    assert levels["delete_index"] == ("destructive", "deferred")
 
 
-def test_every_write_and_delete_declares_write_access_to_its_index():
+ADMIN = {"update_index", "reopen_index", "delete_index", "create_role", "delete_role"}
+
+
+def test_every_tool_declares_how_it_uses_its_index():
     for e in CATALOG.values():
         marks = {p.index for p in e.spec.params.values() if p.index}
         if e.spec.access == "read":
             assert marks <= {"read"}, e.id
+        elif e.method == "create_index":
+            assert not marks and e.spec.creates_index
+        elif e.method in ADMIN:
+            assert marks == {"admin"}, e.id
         else:
             assert marks == {"write"}, e.id
 
@@ -89,6 +97,49 @@ def test_a_list_of_plain_values_is_a_list_of_strings():
             model(index_id=I1, subjects=bad)
     with pytest.raises(ValidationError):
         model(index_id=I1, subjects=["x"] * 1001)
+
+
+@pytest.mark.anyio
+async def test_changing_an_index_needs_admin_access_not_just_write(sdk):
+    sdk.update_index.return_value = Mock(data={"id": I1})
+    sdk.delete_index.return_value = Mock(data={"acknowledged": True})
+    sdk.create_role.return_value = Mock(data={"id": "r"})
+    sdk.delete_role.return_value = Mock(data={"success": True})
+    role = {"role_name": "writer", "principal": "urn:globus:auth:identity:x"}
+    calls = [
+        deferred("write", "update_index", index_id=I1, display_name="n"),
+        deferred("write", "create_role", index_id=I1, data=role),
+        deferred("write", "delete_role", index_id=I1, role_id="r"),
+        deferred("destructive", "delete_index", index_id=I1),
+    ]
+    async with connect(**rules((I1, ["read", "write"]))) as c:
+        for call in calls:
+            assert refused(await c.call_tool(*call))
+    async with connect(**rules((I1, ["admin"]))) as c:
+        for call in calls:
+            assert not (await c.call_tool(*call)).is_error
+    assert sdk.delete_index.call_count == 1
+
+
+@pytest.mark.anyio
+async def test_creating_an_index_needs_admin_on_any_index(sdk):
+    sdk.create_index.return_value = Mock(data={"id": I2, "display_name": "n"})
+    create = deferred("write", "create_index", display_name="n", description="d")
+    for config in (rules((I1, ["admin"])), rules(("any", ["read", "write"])), {"resources": []}):
+        async with connect(**config) as c:
+            assert refused(await c.call_tool(*create)), config
+    assert sdk.create_index.call_count == 0
+    async with connect(**rules(("any", ["admin"]))) as c:
+        assert not (await c.call_tool(*create)).is_error
+    async with connect() as c:  # no rules: nothing is checked
+        assert not (await c.call_tool(*create)).is_error
+
+
+def test_a_create_index_tool_must_say_so():
+    e = entry("create_index")
+    tool = e.spec.model_copy(update={"creates_index": False})
+    with pytest.raises(ValueError, match="creates_index: true"):
+        validate_tool(e.client_cls, e.method, tool)
 
 
 def test_array_params_need_exactly_one_kind_of_item():
@@ -217,6 +268,10 @@ def test_indices_come_from_the_marked_parameters_with_their_access():
         IndexUse(I1, "write"),
     )
     assert indices_for(entry("index_list"), {}) == ()
+    assert indices_for(entry("delete_index"), {"index_id": I1}) == (IndexUse(I1, "admin"),)
+    assert indices_for(entry("create_index"), {"display_name": "n"}) == (
+        IndexUse("<new index>", "admin"),
+    )
     assert indices_for(entry("search"), {"index_id": 5}) == (IndexUse("", "read"),)
 
 

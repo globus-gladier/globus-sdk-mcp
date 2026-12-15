@@ -123,9 +123,13 @@ def _check_resources(name: str, tool: ToolSpec) -> None:
 _INDEX_NAME = re.compile(r"(^|_)index_?ids?$")
 
 
-def _check_indices(name: str, tool: ToolSpec) -> None:
+def _check_indices(name: str, method: str, tool: ToolSpec) -> None:
     """Every search index parameter must say how the call uses the index, or it would silently
     escape the warden's index rules."""
+    if tool.creates_index and tool.access == "read":
+        raise ValueError(f"{name}: a tool that creates an index can't be read access")
+    if re.fullmatch(r"create_\w*index", method) and not tool.creates_index:
+        raise ValueError(f"{name}: creating an index needs 'creates_index: true'")
     for param, p in tool.params.items():
         if p.index and (p.extended or not p.required):
             raise ValueError(f"{name}: index id {param!r} must be required and not extended")
@@ -173,7 +177,7 @@ def validate_tool(
             raise ValueError(f"{name}: client argument {arg!r}: {param!r} must be a string")
     _check_resources(name, tool)
     _check_flows(name, tool, client_args)
-    _check_indices(name, tool)
+    _check_indices(name, method, tool)
     if tool.builder:
         return  # the builder owns the SDK call shape
     sdk_params = inspect.signature(sdk_method).parameters
