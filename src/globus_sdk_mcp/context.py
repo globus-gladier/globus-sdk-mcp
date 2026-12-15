@@ -12,15 +12,17 @@ from globus_sdk_mcp.auth import get_globus_app
 @dataclass
 class GlobusContext:
     app: GlobusApp
-    clients: dict[type[Any], Any] = field(default_factory=dict)
+    clients: dict[Any, Any] = field(default_factory=dict)
 
 
-def get_client[C: BaseClient](ctx: Context[GlobusContext], client_cls: type[C]) -> C:
-    """Return a cached, app-authenticated instance of any globus-sdk client class."""
+def get_client[C: BaseClient](ctx: Context[GlobusContext], client_cls: type[C], **init: Any) -> C:
+    """Return a cached, app-authenticated instance of any globus-sdk client class. `init` is for
+    clients tied to one resource (e.g. a SpecificFlowClient per flow id): one instance per value."""
     globus_ctx = ctx.request_context.lifespan_context
-    if client_cls not in globus_ctx.clients:
-        globus_ctx.clients[client_cls] = client_cls(app=globus_ctx.app)
-    client: C = globus_ctx.clients[client_cls]
+    key = (client_cls, tuple(sorted(init.items()))) if init else client_cls
+    if key not in globus_ctx.clients:
+        globus_ctx.clients[key] = client_cls(**init, app=globus_ctx.app)
+    client: C = globus_ctx.clients[key]
     return client
 
 

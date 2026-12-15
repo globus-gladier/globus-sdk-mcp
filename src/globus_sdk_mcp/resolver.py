@@ -71,6 +71,17 @@ def resources_for(entry: CatalogEntry, arguments: Mapping[str, Any]) -> tuple[Re
     return tuple(r for r in found if r is not None)
 
 
+def flows_for(entry: CatalogEntry, arguments: Mapping[str, Any]) -> tuple[str, ...]:
+    """The flows a call to `entry` will run or act on, from the parameters marked `flow`. A value
+    that isn't a string becomes "", which no rule lists (and the call fails validation anyway)."""
+    ids: list[str] = []
+    for name, p in entry.spec.params.items():
+        if p.flow:
+            value = arguments.get(name)
+            ids.append(value if isinstance(value, str) else "")
+    return tuple(ids)
+
+
 def _flat(arguments: Mapping[str, Any]) -> dict[str, Any]:
     """Raw arguments with `mcp_options.extended_params` lifted to the top level."""
     flat = dict(arguments)
@@ -99,6 +110,7 @@ def catalog_resolver(catalog: dict[str, CatalogEntry]) -> Resolver:
             arguments=normalized,
             via=via,
             resources=resources_for(entry, effective),
+            flows=flows_for(entry, effective),
         )
 
     async def resolver(name: str, arguments: Mapping[str, Any]) -> ToolCall | None:

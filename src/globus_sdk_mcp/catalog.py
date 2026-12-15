@@ -1,4 +1,4 @@
-"""The catalog: every tool described in services/*/tools.yaml, validated against the SDK.
+"""The catalog: every tool described in services/*/*.yaml, validated against the SDK.
 
 The catalog knows nothing about MCP. Adapters (see adapters.py) decide how entries are exposed.
 """
@@ -25,7 +25,13 @@ MCP_OPTIONS = "mcp_options"
 # Unknown keys are errors, not silently dropped (an LLM may put an extended param at top level).
 _STRICT = ConfigDict(extra="forbid")
 
-_PY_TYPES: dict[str, type] = {"string": str, "integer": int, "number": float, "boolean": bool}
+_PY_TYPES: dict[str, Any] = {
+    "string": str,
+    "integer": int,
+    "number": float,
+    "boolean": bool,
+    "object": dict[str, Any],
+}
 
 
 @dataclass(frozen=True)
@@ -40,6 +46,8 @@ class CatalogEntry:
     fields: dict[str, tuple[Any, Any]]
     input_model: type[BaseModel]
     builder: Callable[..., dict[str, Any]] | None
+    # Client constructor argument -> the tool parameter that supplies it (see ServiceSpec).
+    client_args: dict[str, str]
 
     @property
     def basic_params(self) -> list[str]:
@@ -59,21 +67,25 @@ def entry_id(client_cls: type[globus_sdk.BaseClient], method: str) -> str:
 
 
 def available_services() -> list[str]:
-    return sorted(d.name for d in SERVICES_DIR.iterdir() if (d / "tools.yaml").is_file())
+    return sorted(d.name for d in SERVICES_DIR.iterdir() if _spec_files(d))
+
+
+def _spec_files(service_dir: Path) -> list[Path]:
+    """A service's tool files. One file per SDK client class, since each names its client."""
+    return sorted(service_dir.glob("*.yaml"))
 
 
 def load_catalog(services: Iterable[str] | None = None) -> dict[str, CatalogEntry]:
     catalog: dict[str, CatalogEntry] = {}
     for service in services if services is not None else available_services():
-        spec = ServiceSpec.model_validate(
-            yaml.safe_load((SERVICES_DIR / service / "tools.yaml").read_text())
-        )
-        client_cls = _client_class(spec)
-        for method, tool in spec.tools.items():
-            entry = _build_entry(service, client_cls, method, tool)
-            if entry.id in catalog:
-                raise ValueError(f"duplicate tool {entry.id}")
-            catalog[entry.id] = entry
+        for file in _spec_files(SERVICES_DIR / service):
+            spec = ServiceSpec.model_validate(yaml.safe_load(file.read_text()))
+            client_cls = _client_class(spec)
+            for method, tool in spec.tools.items():
+                entry = _build_entry(service, client_cls, method, tool, spec.client_args)
+                if entry.id in catalog:
+                    raise ValueError(f"duplicate tool {entry.id}")
+                catalog[entry.id] = entry
     return catalog
 
 
@@ -108,7 +120,27 @@ def _check_resources(name: str, tool: ToolSpec) -> None:
             check(item, ip)
 
 
-def validate_tool(client_cls: type[globus_sdk.BaseClient], method: str, tool: ToolSpec) -> None:
+_FLOW_NAME = re.compile(r"(^|_)flow_?ids?$")
+
+
+def _check_flows(name: str, tool: ToolSpec, client_args: dict[str, str]) -> None:
+    """A tool that starts or acts on a flow must say which parameter holds the flow id. Otherwise
+    it would silently skip the warden's flow rules, and a flow's input can't be path-checked."""
+    for param, p in tool.params.items():
+        if p.flow and (p.extended or not p.required):
+            raise ValueError(f"{name}: flow id {param!r} must be required and not extended")
+        if tool.access == "read" or p.flow:
+            continue
+        if p.type == "string" and (_FLOW_NAME.search(param) or param in client_args.values()):
+            raise ValueError(f"{name}: flow id parameter {param!r} needs 'flow: true'")
+
+
+def validate_tool(
+    client_cls: type[globus_sdk.BaseClient],
+    method: str,
+    tool: ToolSpec,
+    client_args: dict[str, str] | None = None,
+) -> None:
     """Fail fast if the YAML has drifted from the installed SDK."""
     name = entry_id(client_cls, method)
     sdk_method = getattr(client_cls, method, None)
@@ -119,12 +151,20 @@ def validate_tool(client_cls: type[globus_sdk.BaseClient], method: str, tool: To
             raise ValueError(f"{name}: {MCP_OPTIONS!r} is a reserved parameter name")
         if p.extended and p.required:
             raise ValueError(f"{name}: required parameter {param!r} cannot be extended")
+    client_args = client_args or {}
+    for arg, param in client_args.items():
+        arg_spec = tool.params.get(param)
+        if arg_spec is None or not arg_spec.required or arg_spec.extended:
+            raise ValueError(f"{name}: client argument {arg!r} needs a required {param!r}")
+        if arg_spec.type != "string":
+            raise ValueError(f"{name}: client argument {arg!r}: {param!r} must be a string")
     _check_resources(name, tool)
+    _check_flows(name, tool, client_args)
     if tool.builder:
         return  # the builder owns the SDK call shape
     sdk_params = inspect.signature(sdk_method).parameters
     for param in tool.params:
-        if param not in sdk_params:
+        if param not in sdk_params and param not in client_args.values():
             raise ValueError(f"{name}: SDK method has no parameter {param!r}")
 
 
@@ -196,9 +236,13 @@ def _options_model(id: str, tool: ToolSpec) -> type[BaseModel] | None:
 
 
 def _build_entry(
-    service: str, client_cls: type[globus_sdk.BaseClient], method: str, tool: ToolSpec
+    service: str,
+    client_cls: type[globus_sdk.BaseClient],
+    method: str,
+    tool: ToolSpec,
+    client_args: dict[str, str],
 ) -> CatalogEntry:
-    validate_tool(client_cls, method, tool)
+    validate_tool(client_cls, method, tool, client_args)
     id = entry_id(client_cls, method)
 
     basic = sorted(
@@ -229,4 +273,5 @@ def _build_entry(
         fields=fields,
         input_model=create_model(id, __config__=_STRICT, **fields),  # type: ignore[call-overload]
         builder=builder,
+        client_args=client_args,
     )

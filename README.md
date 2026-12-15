@@ -6,7 +6,10 @@ Warden can be found here: https://github.com/globus-gladier/globus-aps-mcp-warde
 
 ## What it exposes
 
-Currently exposes the Globus SDK transfer methods, but may be improved to add all Globus SDK methods.
+Currently exposes the Globus SDK transfer and flows methods. Working on adding more!
+
+- **Transfer:** search collections, list directories, submit transfers and deletes, and follow tasks.
+- **Flows:** flows methods, run methods
 
 ## Install
 

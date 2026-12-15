@@ -221,7 +221,9 @@ async def test_arguments_that_cannot_be_read_are_refused_not_skipped(arguments):
 
 def test_every_path_parameter_in_the_catalog_declares_how_it_is_used():
     for entry in load_catalog().values():
-        validate_tool(entry.client_cls, entry.method, entry.spec)  # raises if one does not
+        validate_tool(
+            entry.client_cls, entry.method, entry.spec, entry.client_args
+        )  # raises if one does not
 
 
 def test_a_new_path_parameter_without_a_declaration_fails_at_startup():

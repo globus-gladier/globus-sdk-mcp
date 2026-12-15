@@ -25,7 +25,8 @@ class ResourceSpec(_Strict):
 
 
 class ParamSpec(_Strict):
-    type: Literal["string", "integer", "number", "boolean", "array"]
+    # `object` is a free-form JSON object (such as a flow's input), passed through as is.
+    type: Literal["string", "integer", "number", "boolean", "array", "object"]
     # For `type: array`: the fields of each object in the list (itself a mapping of ParamSpecs).
     items: dict[str, "ParamSpec"] | None = None
     description: str
@@ -39,6 +40,10 @@ class ParamSpec(_Strict):
     # Hidden from the top-level tool arguments; the LLM can opt in via mcp_options.extended_params.
     extended: bool = False
     resource: ResourceSpec | None = None
+    # Marks a top-level string parameter as the id of a flow this call runs or acts on, so the
+    # warden can check it against flow rules. Flow input can't be path-checked, so this is how
+    # a flow is allowed or refused.
+    flow: bool = False
 
     @model_validator(mode="after")
     def _check_items(self) -> "ParamSpec":
@@ -46,13 +51,19 @@ class ParamSpec(_Strict):
             raise ValueError("'items' is required for, and only allowed on, type: array")
         if self.items and any(item.extended for item in self.items.values()):
             raise ValueError("fields inside 'items' cannot be extended")
+        if self.items and any(item.flow for item in self.items.values()):
+            raise ValueError("a flow id must be a top-level parameter, not inside 'items'")
+        if self.flow and self.type != "string":
+            raise ValueError("only string parameters can be flow ids")
         return self
 
 
 class ResponseSpec(_Strict):
+    # The key holding the list of items in a paginated response (Transfer uses "DATA").
+    items: str = "DATA"
     # Keys kept from the top level of a paginated response (e.g. limit, offset, has_next_page).
     envelope: list[str] = []
-    # Keys kept from each item in "DATA" (paginated) or from the whole response (otherwise).
+    # Keys kept from each item in the list (paginated) or from the whole response (otherwise).
     # Empty means pass everything through.
     fields: list[str] = []
     # Extra item keys the LLM may opt into via the `mcp_options` tool argument.
@@ -83,5 +94,9 @@ class ToolSpec(_Strict):
 
 class ServiceSpec(_Strict):
     client: str  # name of a class exported by globus_sdk, e.g. TransferClient
+    # For clients built around one resource (SpecificFlowClient takes a flow id): maps each
+    # constructor argument to the tool parameter that supplies it. Those parameters are used to
+    # build the client and are not passed to the SDK method.
+    client_args: dict[str, str] = {}
     # Keyed by SDK method name. The MCP tool name is derived: globus_sdk.<client>.<method>.
     tools: dict[str, ToolSpec]

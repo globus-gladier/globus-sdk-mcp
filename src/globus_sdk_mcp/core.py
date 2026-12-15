@@ -41,8 +41,10 @@ def call_arguments(entry: CatalogEntry, params: BaseModel) -> tuple[dict[str, An
 
 def invoke(ctx: Context[GlobusContext], entry: CatalogEntry, params: BaseModel) -> dict[str, Any]:
     """Call the SDK method for `entry` with already-validated `params` (an entry.input_model)."""
-    client = get_client(ctx, entry.client_cls)
     kwargs, extra_fields = call_arguments(entry, params)
+    client = get_client(
+        ctx, entry.client_cls, **{arg: kwargs.pop(p) for arg, p in entry.client_args.items()}
+    )
 
     if entry.builder:
         sdk_kwargs = entry.builder(**kwargs)
@@ -83,8 +85,8 @@ def shape_response(
     data: dict[str, Any], spec: ResponseSpec, extra_fields: list[str] | None = None
 ) -> dict[str, Any]:
     fields = [*spec.fields, *(extra_fields or [])] if spec.fields else []
-    if "DATA" in data:
+    if spec.items in data:
         out = {k: data[k] for k in spec.envelope if k in data}
-        out["data"] = [_project(item, fields) for item in data["DATA"]]
+        out["data"] = [_project(item, fields) for item in data[spec.items]]
         return out
     return _project(data, fields)

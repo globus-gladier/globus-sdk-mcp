@@ -1,0 +1,102 @@
+client: FlowsClient
+
+# Same conventions as services/transfer/tools.yaml. Running a flow is in specific_flow.yaml,
+# because the SDK uses a different client class for it.
+#
+# Roles to filter by (a comma-separated list is fine):
+#   flows: flow_viewer, flow_starter, flow_administrator, flow_owner, run_monitor, run_manager
+#   runs:  run_owner, run_manager, run_monitor, flow_run_manager, flow_run_monitor
+
+tools:
+  list_flows:
+    description: >-
+      List or search the Globus flows visible to the user. Use filter_roles to narrow to flows the
+      user can run or administer, and/or filter_fulltext to search by text. Use get_flow for a
+      flow's input_schema before running it.
+    access: read
+    expose: direct
+    params:
+      filter_roles:
+        type: string
+        description: >-
+          Comma-separated roles the user must have on a flow, e.g. flow_starter (flows they can
+          run) or flow_owner.
+      filter_fulltext: {type: string, description: Text to match flow fields against.}
+      marker: {type: string, description: Pagination marker from a previous response's marker field.}
+      orderby:
+        type: string
+        description: A field name and ASC or DESC, e.g. "title ASC". Fields are id, title, created_at, updated_at.
+        extended: true
+        default: updated_at DESC
+    response:
+      items: flows
+      envelope: [limit, has_next_page, marker]
+      fields: [id, title, subtitle, description, keywords, user_role, updated_at]
+      extended_fields: [flow_owner, flow_administrators, flow_starters, flow_viewers, run_managers, run_monitors, created_at, globus_auth_scope, input_schema, definition, subscription_id]
+
+  get_flow:
+    description: >-
+      Get one flow. Its input_schema describes the body that run_flow needs; definition (opt-in)
+      is the flow's steps.
+    access: read
+    expose: direct
+    params:
+      flow_id: {type: string, description: ID of the flow., required: true}
+    response:
+      fields: [id, title, subtitle, description, keywords, user_role, input_schema, updated_at]
+      extended_fields: [definition, flow_owner, flow_administrators, flow_starters, flow_viewers, run_managers, run_monitors, created_at, globus_auth_scope, subscription_id]
+
+  list_runs:
+    description: >-
+      List runs of flows that the user started or can see, newest first. Filter by flow and/or
+      role. Use get_run for one run's result.
+    access: read
+    expose: direct
+    params:
+      filter_flow_id: {type: string, description: Only runs of these flows (comma-separated flow IDs).}
+      filter_roles: {type: string, description: "Comma-separated roles the user must have on a run, e.g. run_owner."}
+      marker: {type: string, description: Pagination marker from a previous response's marker field.}
+    response:
+      items: runs
+      envelope: [limit, has_next_page, marker]
+      fields: [run_id, flow_id, flow_title, label, status, display_status, start_time, completion_time, user_role]
+      extended_fields: [tags, run_owner, run_managers, run_monitors, flow_last_updated, details]
+
+  get_run:
+    description: >-
+      Get one flow run: its status and, once it ends, its result in details. Use get_run_logs for
+      the steps it took.
+    access: read
+    expose: direct
+    params:
+      run_id: {type: string, description: ID of the run., required: true}
+      include_flow_description: {type: boolean, description: Also return a description of the flow the run belongs to., extended: true}
+    response:
+      fields: [run_id, flow_id, flow_title, label, status, display_status, start_time, completion_time, details, user_role]
+      extended_fields: [tags, run_owner, run_managers, run_monitors, flow_last_updated, flow_description]
+
+  get_run_logs:
+    description: >-
+      List the log entries of a flow run: state transitions with their codes and descriptions.
+      Use this to see why a run failed or how far it got.
+    access: read
+    expose: direct
+    params:
+      run_id: {type: string, description: ID of the run., required: true}
+      limit: {type: integer, description: Maximum entries to return., minimum: 1, maximum: 100}
+      marker: {type: string, description: Pagination marker from a previous response's marker field.}
+      reverse_order: {type: boolean, description: Return the newest entries first., extended: true}
+    response:
+      items: entries
+      envelope: [limit, has_next_page, marker]
+      fields: [time, code, description]
+      extended_fields: [details]
+
+  cancel_run:
+    description: Cancel a flow run that is still active. This can't be undone; a canceled run can't be resumed.
+    access: write
+    expose: deferred
+    params:
+      run_id: {type: string, description: ID of the run to cancel., required: true}
+    response:
+      fields: [run_id, flow_id, label, status, display_status]

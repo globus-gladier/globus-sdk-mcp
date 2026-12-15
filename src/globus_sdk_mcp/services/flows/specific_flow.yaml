@@ -1,0 +1,44 @@
+client: SpecificFlowClient
+
+# The SDK builds this client around one flow, so flow_id is used to create the client and is not
+# sent as an SDK argument. Every tool here that starts or acts on a flow marks it `flow: true`, so
+# the warden's flow rules apply: the body of a flow run can't be path-checked, so which flows may
+# run is the thing to control.
+client_args:
+  flow_id: flow_id
+
+tools:
+  run_flow:
+    description: >-
+      Start a run of a flow. body is the flow's input and must satisfy the flow's input_schema
+      (see get_flow). The run starts at once and continues without this server; use get_run and
+      get_run_logs to follow it. What the flow does, such as transfers or deletes, is decided by
+      the flow, not by this server's path rules.
+    access: write
+    expose: direct
+    params:
+      flow_id: {type: string, description: ID of the flow to run., required: true, flow: true}
+      body: {type: object, description: The flow's input document., required: true}
+      label: {type: string, description: A label for this run (1 to 64 characters)., min_length: 1, max_length: 64}
+    response:
+      fields: [run_id, flow_id, flow_title, label, status, display_status, start_time]
+
+  validate_run:
+    description: >-
+      Check a flow input body against the flow's input_schema without starting a run. Use this
+      before run_flow when unsure of the body's shape.
+    access: read
+    expose: deferred
+    params:
+      flow_id: {type: string, description: ID of the flow., required: true}
+      body: {type: object, description: The flow input document to check., required: true}
+
+  resume_run:
+    description: Resume a flow run that is paused (INACTIVE), for example after the user granted missing consent.
+    access: write
+    expose: deferred
+    params:
+      flow_id: {type: string, description: ID of the flow the run belongs to., required: true, flow: true}
+      run_id: {type: string, description: ID of the run to resume., required: true}
+    response:
+      fields: [run_id, flow_id, label, status, display_status]
