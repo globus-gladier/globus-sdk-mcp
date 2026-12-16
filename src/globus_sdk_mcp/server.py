@@ -22,7 +22,8 @@ SERVER_INSTRUCTIONS = """\
 Use the Globus data platform to move and discover scientific datasets.
 
 NOTE: Globus Transfer collections may sometimes be referred to as "endpoints", "shares", \
-or "shared endpoints" for historical reasons."""
+or "shared endpoints" for historical reasons. In a collection path, /~/ is the user's home \
+directory."""
 
 DEFERRED_NOTE = """
 

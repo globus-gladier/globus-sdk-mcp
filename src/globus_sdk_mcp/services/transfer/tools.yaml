@@ -142,17 +142,18 @@ tools:
 
   get_task:
     description: >-
-      Get the status and details of a Globus Transfer task.
-      If it FAILED, the cause is in its events; see task_event_list.
+      Get the status and details of a Globus Transfer task. If it FAILED, the cause is in its
+      events; see task_event_list. An ACTIVE task whose nice_status is an error (such as
+      PERMISSION_DENIED) or whose faults is above 0 is retrying and may never succeed.
     access: read
     expose: direct
     params:
       task_id: {type: string, description: ID of the task., required: true}
     response:
-      fields: [task_id, status, label, type, source_endpoint_display_name,
+      fields: [task_id, status, nice_status, faults, label, type, source_endpoint_display_name,
                destination_endpoint_display_name, request_time, completion_time]
       extended_fields: &task_extended
-        [owner_id, source_endpoint_id, destination_endpoint_id, nice_status, deadline, files, directories, files_skipped,
+        [owner_id, source_endpoint_id, destination_endpoint_id, deadline, files, directories, files_skipped,
          files_transferred, bytes_transferred, bytes_checksummed, faults, subtasks_total,
          subtasks_succeeded, subtasks_failed, subtasks_pending, subtasks_retrying,
          subtasks_canceled, subtasks_expired, effective_bytes_per_second, is_paused,
@@ -176,7 +177,7 @@ tools:
       orderby: {type: string, description: "Sort order, e.g. 'request_time ASC'. Defaults to newest first.", default: request_time DESC, extended: true}
     response:
       envelope: [limit, offset, total]
-      fields: [task_id, status, label, type, source_endpoint_display_name,
+      fields: [task_id, status, nice_status, faults, label, type, source_endpoint_display_name,
                destination_endpoint_display_name, request_time, completion_time]
       extended_fields: *task_extended
 
@@ -231,13 +232,13 @@ tools:
 
   submit_delete:
     description: >-
-      Submit a task that deletes files and directories on a Globus collection. The input mirrors
-      the Globus Transfer delete action provider: endpoint, and DATA, a list of {path} items.
+      Submit a task that deletes files and directories on a Globus collection. The input is endpoint and
+      DATA, a list of {path} items.
       Deleted data cannot be recovered. Use globus_sdk.TransferClient.task_event_list to monitor it.
     access: destructive
     builder: globus_sdk_mcp.services.transfer.builders:delete_data
     params:
-      endpoint: {type: string, description: ID of the collection to delete data on., required: true}
+      endpoint: {type: string, description: "ID of the collection to delete data on. Named endpoint, not endpoint_id, as source_endpoint is in submit_transfer.", required: true}
       DATA:
         type: array
         description: One or more files or directories to delete. Symlinks are deleted, never followed.

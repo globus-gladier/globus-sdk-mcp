@@ -109,14 +109,14 @@ def test_basic_fields_by_default():
     client = Mock()
     client.task_list.return_value = response({"limit": 10, "offset": 0, "DATA": [TASK]})
     out = make_tool("task_list", client)(limit=10, offset=0)
-    assert out["data"] == [{"task_id": "t", "status": "ACTIVE"}]
+    assert out["data"] == [{"task_id": "t", "status": "ACTIVE", "faults": 2}]
 
 
 def test_mcp_options_adds_extended_fields_and_is_not_forwarded_to_sdk():
     client = Mock()
     client.task_list.return_value = response({"limit": 10, "offset": 0, "DATA": [TASK]})
     fn = make_tool("task_list", client)
-    options = build_options("task_list", include_fields=["faults", "owner_id"])
+    options = build_options("task_list", include_fields=["owner_id"])
     out = fn(limit=10, offset=0, mcp_options=options)
     assert out["data"] == [{"task_id": "t", "status": "ACTIVE", "faults": 2, "owner_id": "u"}]
     client.task_list.assert_called_once_with(limit=10, offset=0, orderby="request_time DESC")
@@ -292,10 +292,12 @@ def test_events_unfiltered_by_default():
     assert "query_params" not in client.task_event_list.call_args.kwargs
 
 
-def test_task_defaults_include_endpoint_names_and_not_nice_status():
-    fields = TOOLS["get_task"].response.fields
-    assert "source_endpoint_display_name" in fields and "nice_status" not in fields
-    assert "nice_status" in TOOLS["get_task"].response.extended_fields
+def test_task_defaults_include_endpoint_names_and_retry_signs():
+    # An ACTIVE task that keeps failing shows only in nice_status and faults.
+    for name in ("get_task", "task_list"):
+        fields = TOOLS[name].response.fields
+        assert {"source_endpoint_display_name", "nice_status", "faults"} <= set(fields)
+        assert "nice_status" not in TOOLS[name].response.extended_fields
 
 
 def test_submit_builds_the_action_provider_document():
@@ -387,6 +389,6 @@ def test_delete_builds_the_action_provider_document():
 def test_delete_schema_rejects_the_old_flat_shape():
     model = entry("submit_delete").input_model
     model(endpoint="e", DATA=[{"path": "/x"}])
-    for bad in ({"endpoint": "e", "DATA": []}, {"endpoint_id": "e", "path": "/x"}):
+    for bad in ({"endpoint": "e", "DATA": []}, {"endpoint_id": "e", "DATA": [{"path": "/x"}]}):
         with pytest.raises(ValueError):
             model(**bad)

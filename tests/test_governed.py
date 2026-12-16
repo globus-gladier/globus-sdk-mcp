@@ -14,7 +14,10 @@ from globus_sdk_mcp.policy import Policy
 from globus_sdk_mcp.server import create_server
 
 P = "globus_sdk.TransferClient."
-DELETE = {"method": P + "submit_delete", "arguments": {"endpoint": "e", "DATA": [{"path": "/old"}]}}
+DELETE = {
+    "method": P + "submit_delete",
+    "arguments": {"endpoint": "e", "DATA": [{"path": "/old"}]},
+}
 
 
 class Sink:
