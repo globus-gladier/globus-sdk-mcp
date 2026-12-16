@@ -19,9 +19,11 @@ allow:                         # only these tools exist for the model
 max_access: write              # no delete can ever run
 
 resources:                     # every collection the server may touch must be listed here
-  - collection: 6c54cade-bde5-45c1-bdea-f4bd71dba2cc    # Tutorial Collection 1: read only
+  - collection: 6c54cade-bde5-45c1-bdea-f4bd71dba2cc    # read from two folders
+    name: "Tutorial Collection 1"
     read: ["/share/", "/~/"]
-  - collection: 31ce9ba0-176d-45a5-add3-f37d233ba47d    # Tutorial Collection 2: write to one folder
+  - collection: 31ce9ba0-176d-45a5-add3-f37d233ba47d    # write to one folder
+    name: "Tutorial Collection 2"
     write: ["/~/mcp_testing/"]
     # To let the model list that folder to check the result, also add:
     # read: ["/~/mcp_testing/"]

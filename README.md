@@ -57,6 +57,11 @@ Omit `env` to log in as yourself. The flags after `globus-sdk-mcp` are described
 
 ## Run
 
+There are two main ways to run this mcp server: 
+
+* The simple way: specify services you want to use with `--services` and `--max-access`.
+* The careful way: use Warden to pick specific sdk methods and how they can be called
+
 ```
 # from a checkout of this repository:
 uv run globus-sdk-mcp                           # default services, no restrictions, stdio transport
@@ -65,6 +70,8 @@ uv run globus-sdk-mcp --max-access read         # read-only: write and destructi
 uv run globus-sdk-mcp --warden warden.tutorial-transfer.example.yaml  # only what the config allows
 ```
 
+## Adding Limits to the MCP Server
+
 Options `--services` and `--max-access` can be used together to combine types of methods accross
 services. For instance, `--services transfer --max-access read` gives you all the
 read-only transfer tools.
@@ -72,11 +79,7 @@ read-only transfer tools.
 Warden with an `allow` section provides selecting individual methods across services, a stricter
 alternative to `--services`.
 
-
-## Adding Limits to the MCP Server
-
-You can limit the MCP server by access levels at a high level, or add very specific limits using Warden.
-Both approaches are below. 
+Use `--show-permissions` to check what a configuration permits before you run it. 
 
 ### Limit by Access Levels
 
@@ -96,6 +99,15 @@ can't be listed, described or called.
 
 Warden gives you an audit log, rate-limits, approval rules, an allow-deny list for specific methods,
 and payload restrictions for some Globus resources such as collections and paths, Compute endpoints, functions, and some others.
+
+Use `--show-permissions` to check what a configuration permits before you run it. It prints each
+permitted method with its access level, any approval or rate limit that applies, and the resource
+rules (collection paths, flows, indices, Compute endpoints, and so on) that govern it, then exits
+without starting the server:
+
+```bash
+uv run globus-sdk-mcp --warden warden.yaml --show-permissions
+```
 
 A simple example is here: `warden.tutorial-transfer.example.yaml`
 A full list of methods and resources is here: `warden.full.example.yaml`

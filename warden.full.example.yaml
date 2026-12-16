@@ -213,12 +213,14 @@ audit:
 # Transfer.operation_mkdir, Transfer.operation_rename, Transfer.operation_stat,
 # Transfer.submit_delete, Transfer.submit_transfer
 #   - collection: 6c54cade-bde5-45c1-bdea-f4bd71dba2cc   # a collection id
+#     name: Tutorial Collection 1   # optional: a label for people, shown by --show-permissions
 #     read: ["/share/", "/~/"]    # may read under these (absolute paths; /~/ is home)
 #     write: ["/~/mcp_testing/"]  # may write, rename, delete or share under these
 #
 # flow: a flow that may be run or resumed. `flow: any` leaves flows open.
 # Checked for: SpecificFlow.resume_run, SpecificFlow.run_flow, Timers.create_flow_timer
 #   - flow: aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa
+#     name: Nightly processing flow   # optional: a label for people, shown by --show-permissions
 #
 # index: a Search index. Levels: read, write (ingest, deletes), admin (index changes, roles).
 # Checked for: Search.batch_delete_by_subject, Search.create_index, Search.create_role,
@@ -228,6 +230,7 @@ audit:
 # Search.reopen_index, Search.scroll, Search.search, Search.update_index
 # Creating an index needs `index: any` with `access: [admin]`.
 #   - index: bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb
+#     name: Beamline search index   # optional: a label for people, shown by --show-permissions
 #     access: [read]
 #
 # compute_endpoint: where tasks may run (run) or be changed (manage).
@@ -235,6 +238,7 @@ audit:
 # ComputeClientV3.submit, ComputeClientV3.update_endpoint
 # Registering an endpoint needs `compute_endpoint: any` with `access: [manage]`.
 #   - compute_endpoint: cccccccc-cccc-cccc-cccc-cccccccccccc
+#     name: Cluster endpoint   # optional: a label for people, shown by --show-permissions
 #     access: [run]
 #
 # function: which registered functions may run (run) or be changed (manage).
@@ -242,6 +246,7 @@ audit:
 # A task needs its endpoint AND its function allowed. Registering a function needs
 # `function: any` with `access: [manage]`.
 #   - function: dddddddd-dddd-dddd-dddd-dddddddddddd
+#     name: Analysis function   # optional: a label for people, shown by --show-permissions
 #     access: [run]
 #
 # group: a Globus group. Levels: read, members (change membership), manage (change, delete).
@@ -250,6 +255,7 @@ audit:
 # Groups.set_group_policies, Groups.set_membership_fields, Groups.update_group
 # Creating a group needs `group: any` with `access: [manage]`.
 #   - group: eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee
+#     name: Project team   # optional: a label for people, shown by --show-permissions
 #     access: [read]
 #
 # gcs_endpoint: a Globus Connect Server host (hostname only). Tokens are sent to it.
@@ -257,6 +263,7 @@ audit:
 # GCS.get_collection, GCS.get_collection_list, GCS.get_endpoint, GCS.get_gcs_info, GCS.get_role,
 # GCS.get_role_list, GCS.get_storage_gateway, GCS.get_storage_gateway_list, GCS.update_collection
 #   - gcs_endpoint: abc123.data.globus.org
+#     name: Campus storage   # optional: a label for people, shown by --show-permissions
 #     access: [read]   # or manage: create, change and delete collections and roles
 #
 # Refused whenever `resources` is present (they can't be checked against any rule above):

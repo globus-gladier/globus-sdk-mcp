@@ -8,9 +8,10 @@ from globus_aps_mcp_warden import Warden, WardenExtension, load_config
 from mcp.server.mcpserver import MCPServer
 
 from globus_sdk_mcp.adapters import register_direct
-from globus_sdk_mcp.catalog import available_services, load_catalog
+from globus_sdk_mcp.catalog import CatalogEntry, available_services, load_catalog
 from globus_sdk_mcp.context import lifespan
 from globus_sdk_mcp.meta import DESCRIBE_TOOL, LIST_TOOL, register_meta
+from globus_sdk_mcp.permissions_report import permissions_report
 from globus_sdk_mcp.policy import Policy
 from globus_sdk_mcp.resolver import catalog_resolver
 from globus_sdk_mcp.spec import ACCESS_LEVELS
@@ -41,16 +42,23 @@ Some methods are intentionally unavailable on this server; they cannot be found 
 from here."""
 
 
+def visible_catalog(
+    services: Iterable[str], policy: Policy, warden: Warden
+) -> dict[str, CatalogEntry]:
+    """The methods the server offers: the services' methods that policy and warden both permit."""
+    return {
+        k: e
+        for k, e in policy.apply(load_catalog(services)).items()
+        if warden.visible(e.id, e.spec.access)
+    }
+
+
 def create_server(
     services: Iterable[str], policy: Policy | None = None, warden: Warden | None = None
 ) -> MCPServer:
     policy = policy or Policy()
     warden = warden or Warden()
-    catalog = {
-        k: e
-        for k, e in policy.apply(load_catalog(services)).items()
-        if warden.visible(e.id, e.spec.access)
-    }
+    catalog = visible_catalog(services, policy, warden)
     restricted = policy.max_access != "destructive"
     has_deferred = any(e.spec.expose == "deferred" for e in catalog.values())
     if has_deferred and not all(warden.visible(t, "read") for t in (LIST_TOOL, DESCRIBE_TOOL)):
@@ -90,9 +98,7 @@ def select_services(requested: Iterable[str] | None, warden: Warden | None = Non
     allow = warden.config.allow if warden else None
     if requested:
         if allow is not None:
-            raise ValueError(
-                "--services can't be combined with a warden 'allow' list."
-            )
+            raise ValueError("--services can't be combined with a warden 'allow' list.")
         names = list(requested)
         if "all" in names:
             return available
@@ -136,7 +142,8 @@ def check_allow_list(warden: Warden, ceiling: str) -> None:
         )
     if unknown:
         problems.append(
-            f"the warden's allow list contains methods that don't exist: {', '.join(sorted(unknown))}"
+            "the warden's allow list contains methods that don't exist: "
+            + ", ".join(sorted(unknown))
         )
     if problems:
         raise ValueError("; and ".join(problems) + ".")
@@ -169,6 +176,14 @@ def parse_arguments() -> argparse.Namespace:
         metavar="FILE",
         help="YAML file of deny rules, rate limits, approval rules and audit settings.",
     )
+    parser.add_argument(
+        "--show-permissions",
+        action="store_true",
+        help=(
+            "Print the methods this configuration permits, with the approval, rate limit and"
+            " resource rules that apply to each, then exit without starting the server."
+        ),
+    )
     return parser.parse_args()
 
 
@@ -183,7 +198,12 @@ def main() -> None:
         services = select_services(args.services, warden)
     except ValueError as err:
         sys.exit(f"error: {err}")
-    create_server(services, Policy(max_access=level), warden).run(transport="stdio")
+    policy = Policy(max_access=level)
+    if args.show_permissions:
+        catalog = visible_catalog(services, policy, warden)
+        print(permissions_report(catalog, warden, level, services))
+        return
+    create_server(services, policy, warden).run(transport="stdio")
 
 
 if __name__ == "__main__":

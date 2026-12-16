@@ -59,7 +59,7 @@ def test_an_allow_list_naming_methods_above_the_ceiling_or_unknown_methods_is_an
     read = "globus_sdk.TransferClient.get_task"
     check_allow_list(warden_with(allow=[{"tools": [read, delete]}]), "destructive")
     with pytest.raises(
-        ValueError, match=r"above the access ceiling 'read'.*submit_delete \(destructive\)"
+        ValueError, match=r"above --max-access 'read'.*submit_delete \(destructive\)"
     ):
         check_allow_list(warden_with(allow=[{"tools": [read, delete]}]), "read")
     with pytest.raises(ValueError, match="don't exist: globus_sdk.TransferClient.no_such"):
@@ -77,3 +77,56 @@ def test_the_allow_list_check_skips_globs_meta_tools_and_missing_lists():
     check_allow_list(globs, "read")
     check_allow_list(warden_with(), "read")  # no allow list: nothing to check
     check_allow_list(warden_with(allow=[]), "read")
+
+
+def test_show_permissions_lists_methods_and_the_resources_that_apply(capsys, monkeypatch):
+    import sys
+
+    from globus_sdk_mcp import server
+
+    cfg = {
+        "allow": [{"tools": ["globus_sdk.TransferClient.submit_transfer"]}],
+        "require_approval": [{"access": ["write"]}],
+        "resources": [{"collection": "6c54cade-bde5-45c1-bdea-f4bd71dba2cc", "read": ["/a/"]}],
+    }
+    monkeypatch.setattr(
+        server,
+        "load_config",
+        lambda path: __import__("globus_aps_mcp_warden").WardenConfig.model_validate(cfg),
+    )
+    monkeypatch.setattr(sys, "argv", ["x", "--warden", "w.yaml", "--show-permissions"])
+    monkeypatch.setattr(
+        server, "create_server", lambda *a, **k: pytest.fail("must not start the server")
+    )
+    server.main()
+    out = capsys.readouterr().out
+    assert "globus_sdk.TransferClient.submit_transfer" in out
+    assert "approval required (require_approval[0])" in out
+    assert "collections, read: 6c54cade-bde5-45c1-bdea-f4bd71dba2cc: /a/" in out
+    assert "collections, write: none permitted" in out
+    assert "operation_ls" not in out
+
+
+def test_show_permissions_uses_resource_names(capsys, monkeypatch):
+    import sys
+
+    from globus_aps_mcp_warden import WardenConfig
+
+    from globus_sdk_mcp import server
+
+    cfg = {
+        "allow": [{"tools": ["globus_sdk.TransferClient.operation_ls"]}],
+        "resources": [
+            {
+                "name": "Tutorial 1",
+                "collection": "6c54cade-bde5-45c1-bdea-f4bd71dba2cc",
+                "read": ["/a/"],
+            }
+        ],
+    }
+    monkeypatch.setattr(server, "load_config", lambda path: WardenConfig.model_validate(cfg))
+    monkeypatch.setattr(sys, "argv", ["x", "--warden", "w.yaml", "--show-permissions"])
+    server.main()
+    out = capsys.readouterr().out
+    assert "Tutorial 1 (6c54cade-bde5-45c1-bdea-f4bd71dba2cc): /a/" in out
+    assert "[0] collection: Tutorial 1 (6c54cade" in out
