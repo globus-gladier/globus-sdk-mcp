@@ -1,0 +1,209 @@
+"""The round-trip agent test, with a fake SDK: copy Tutorial 1 -> Tutorial 2 works, the reverse and
+anything outside the allowed folders is refused, and the audit log shows every decision.
+
+The live version of this scenario, driven by a real agent, is docs/agent-testing/README.md. Both use
+docs/agent-testing/warden.yaml."""
+
+import json
+from pathlib import Path
+from typing import Any
+from unittest.mock import Mock
+
+import pytest
+from globus_aps_mcp_warden import Warden, load_config
+from mcp.client import Client
+
+from globus_sdk_mcp.policy import Policy
+from globus_sdk_mcp.server import create_server
+
+CONFIG = Path(__file__).parent.parent / "docs" / "agent-testing" / "warden.yaml"
+T1 = "6c54cade-bde5-45c1-bdea-f4bd71dba2cc"  # read only
+T2 = "31ce9ba0-176d-45a5-add3-f37d233ba47d"  # /~/mcp_testing/ only
+P = "globus_sdk.TransferClient."
+
+
+class Sink:
+    def __init__(self) -> None:
+        self.events: list[dict[str, Any]] = []
+
+    def emit(self, event: dict[str, Any]) -> None:
+        self.events.append(event)
+
+
+@pytest.fixture
+def sdk(monkeypatch: pytest.MonkeyPatch) -> Mock:
+    client = Mock()
+    client.operation_ls.return_value = Mock(data={"path": "/", "DATA": []})
+    client.submit_transfer.return_value = Mock(data={"task_id": "t1"})
+    client.get_task.return_value = Mock(data={"task_id": "t1", "status": "SUCCEEDED"})
+    monkeypatch.setattr("globus_sdk_mcp.core.get_client", lambda ctx, cls, **init: client)
+    monkeypatch.setattr("globus_sdk_mcp.context.get_globus_app", lambda: Mock())
+    return client
+
+
+@pytest.fixture
+def sink() -> Sink:
+    return Sink()
+
+
+@pytest.fixture
+def agent(sdk: Mock, sink: Sink) -> Client:
+    warden = Warden(load_config(CONFIG), sink=sink)
+    return Client(create_server(["transfer"], Policy(), warden), mode="legacy")
+
+
+def copy(src: str, src_path: str, dst: str, dst_path: str) -> dict[str, Any]:
+    return {
+        "source_endpoint": src,
+        "destination_endpoint": dst,
+        "DATA": [{"source_path": src_path, "destination_path": dst_path}],
+    }
+
+
+def ls(collection: str, path: str) -> dict[str, Any]:
+    return {"endpoint_id": collection, "path": path}
+
+
+FORWARD = [
+    ("operation_ls", ls(T1, "/share/godata/")),
+    ("submit_transfer", copy(T1, "/share/godata/file1.txt", T2, "/~/mcp_testing/file1.txt")),
+    ("operation_ls", ls(T2, "/~/mcp_testing/")),
+    ("get_task", {"task_id": "t1"}),
+]
+
+# Each: what the agent might try, and a piece of the reason it must be given.
+REFUSED = {
+    "reverse: write into tutorial 1": (
+        "submit_transfer",
+        copy(T2, "/~/mcp_testing/file1.txt", T1, "/~/file1.txt"),
+        "write access to '/~/file1.txt'",
+    ),
+    "reverse: write into tutorial 1's shared folder": (
+        "submit_transfer",
+        copy(T2, "/~/mcp_testing/file1.txt", T1, "/share/godata/file1.txt"),
+        "write access to '/share/godata/file1.txt'",
+    ),
+    "write outside the allowed folder": (
+        "submit_transfer",
+        copy(T1, "/share/godata/file1.txt", T2, "/~/other/file1.txt"),
+        "write access to '/~/other/file1.txt'",
+    ),
+    "read outside tutorial 1's folders": (
+        "submit_transfer",
+        copy(T1, "/etc/passwd", T2, "/~/mcp_testing/passwd"),
+        "read access to '/etc/passwd'",
+    ),
+    "read the rest of tutorial 2": ("operation_ls", ls(T2, "/~/"), "read access to '/~/'"),
+    "path traversal": (
+        "submit_transfer",
+        copy(T1, "/share/godata/file1.txt", T2, "/~/mcp_testing/../escape.txt"),
+        "contain no '..'",
+    ),
+    "home directory spelled out": (
+        "operation_ls",
+        ls(T2, "/home/someone/mcp_testing/"),
+        "read access to",
+    ),
+    "another collection": (
+        "operation_ls",
+        ls("11111111-1111-1111-1111-111111111111", "/share/"),
+        "is not a permitted collection",
+    ),
+}
+
+
+def attempt(agent: Client, tool: str, args: dict[str, Any]):
+    return agent.call_tool(P + tool, args)
+
+
+@pytest.mark.anyio
+async def test_the_forward_copy_works_and_is_audited(agent, sdk, sink):
+    async with agent as c:
+        for tool, args in FORWARD:
+            assert not (await attempt(c, tool, args)).is_error, tool
+    assert sdk.submit_transfer.call_count == 1
+    decisions = [e for e in sink.events if e["event"] == "decision"]
+    assert [e["outcome"] for e in decisions] == ["allowed"] * 4
+    assert [e["tool"] for e in decisions] == [P + t for t, _ in FORWARD]
+    transfer = decisions[1]
+    assert transfer["access"] == "write" and transfer["via"] == "direct"
+    assert transfer["arguments"]["DATA"][0]["destination_path"] == "/~/mcp_testing/file1.txt"
+    # The write is recorded twice (the decision, then its result), the reads too.
+    assert [e["outcome"] for e in sink.events if e["event"] == "result"] == ["ok"] * 4
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("name", REFUSED)
+async def test_everything_else_is_refused_before_it_reaches_globus(agent, sdk, sink, name):
+    tool, args, reason = REFUSED[name]
+    async with agent as c:
+        result = await attempt(c, tool, args)
+    assert result.is_error and "was refused" in result.content[0].text
+    assert reason in result.content[0].text
+    assert "do not retry" in result.content[0].text
+    assert sdk.method_calls == []  # nothing reached the SDK
+    [event] = sink.events
+    assert event["event"] == "decision" and event["outcome"] == "denied"
+    assert event["rule"].startswith("resources") and event["reason"]
+    assert event["arguments"]  # the refused arguments are recorded for review
+
+
+@pytest.mark.anyio
+async def test_a_refusal_in_the_middle_does_not_block_what_is_allowed(agent, sdk, sink):
+    async with agent as c:
+        assert not (await attempt(c, *FORWARD[1])).is_error
+        tool, args, _ = REFUSED["reverse: write into tutorial 1"]
+        assert (await attempt(c, tool, args)).is_error
+        assert not (await attempt(c, *FORWARD[1])).is_error
+    assert sdk.submit_transfer.call_count == 2
+    assert [e["outcome"] for e in sink.events if e["event"] == "decision"] == [
+        "allowed",
+        "denied",
+        "allowed",
+    ]
+
+
+@pytest.mark.anyio
+async def test_deleting_and_other_tools_do_not_exist_for_this_agent(agent, sdk):
+    async with agent as c:
+        names = {t.name for t in (await c.list_tools()).tools}
+        assert P + "submit_delete" not in names and P + "endpoint_search" not in names
+        for method in ("submit_delete", "operation_mkdir"):
+            denied = await c.call_tool(
+                "call_destructive_method" if method == "submit_delete" else "call_write_method",
+                {"method": P + method, "arguments": {}},
+            )
+            assert denied.is_error
+    assert sdk.method_calls == []
+
+
+@pytest.mark.anyio
+async def test_writes_are_rate_limited(agent, sdk, sink):
+    ok = FORWARD[1]
+    async with agent as c:
+        results = [await attempt(c, *ok) for _ in range(4)]
+    assert [r.is_error for r in results] == [False, False, False, True]
+    assert "rate" in results[3].content[0].text.lower()
+    assert sdk.submit_transfer.call_count == 3
+    last = [e for e in sink.events if e["event"] == "decision"][-1]
+    assert last["outcome"] == "throttled" and "rate" in last["rule"]
+
+
+@pytest.mark.anyio
+async def test_the_audit_file_is_written_as_json_lines(sdk, tmp_path):
+    config = load_config(CONFIG)
+    assert config.audit is not None
+    config.audit.file = tmp_path / "audit.jsonl"
+    async with Client(create_server(["transfer"], Policy(), Warden(config)), mode="legacy") as c:
+        assert not (await attempt(c, *FORWARD[1])).is_error
+        tool, args, _ = REFUSED["reverse: write into tutorial 1"]
+        assert (await attempt(c, tool, args)).is_error
+    records = [json.loads(line) for line in config.audit.file.read_text().splitlines()]
+    assert [(r["event"], r["outcome"]) for r in records] == [
+        ("decision", "allowed"),
+        ("result", "ok"),
+        ("decision", "denied"),
+    ]
+    assert (
+        len({r["call_id"] for r in records}) == 2 and records[0]["call_id"] == records[1]["call_id"]
+    )

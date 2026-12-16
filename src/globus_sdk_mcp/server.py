@@ -78,18 +78,68 @@ def create_server(
     return mcp
 
 
-def select_services(requested: Iterable[str] | None) -> list[str]:
-    """The services to load: the defaults if none are requested, every service for "all"."""
+def select_services(requested: Iterable[str] | None, warden: Warden | None = None) -> list[str]:
+    """The services to load.
+
+    - `--services`: exactly those ("all" for every service). It can't be combined with a warden
+      `allow` list, which chooses the services itself.
+    - a warden `allow` list: every service that has a method it allows.
+    - otherwise: the defaults.
+    """
     available = available_services()
-    names = list(requested or DEFAULT_SERVICES)
-    if "all" in names:
-        return available
-    unknown = sorted(set(names) - set(available))
-    if unknown:
-        raise ValueError(
-            f"Unknown service(s): {', '.join(unknown)}. Available: {', '.join(available)}"
+    allow = warden.config.allow if warden else None
+    if requested:
+        if allow is not None:
+            raise ValueError(
+                "--services can't be combined with a warden 'allow' list."
+            )
+        names = list(requested)
+        if "all" in names:
+            return available
+        unknown = sorted(set(names) - set(available))
+        if unknown:
+            raise ValueError(
+                f"Unknown service(s): {', '.join(unknown)}. Available: {', '.join(available)}"
+            )
+        return list(dict.fromkeys(names))
+    if allow is None:
+        return list(DEFAULT_SERVICES)
+    allowed = {
+        e.service
+        for e in load_catalog(available).values()
+        if any(rule.matches(e.id, e.spec.access) for rule in allow)
+    }
+    return [name for name in available if name in allowed]
+
+
+def check_allow_list(warden: Warden, ceiling: str) -> None:
+    """Refuse an `allow` list that names methods that can't run: ones that don't exist, or ones
+    above the access ceiling. Silently dropping them would hide a mistake. Globs are not checked."""
+    allow = warden.config.allow
+    if not allow:
+        return
+    known = {e.id: e.spec.access for e in load_catalog(available_services()).values()}
+    unknown: set[str] = set()
+    too_high: set[str] = set()
+    for tool in (t for rule in allow for t in rule.tools):
+        if any(c in tool for c in "*?[") or tool in (LIST_TOOL, DESCRIBE_TOOL):
+            continue
+        if tool not in known:
+            unknown.add(tool)
+        elif ACCESS_LEVELS.index(known[tool]) > ACCESS_LEVELS.index(ceiling):
+            too_high.add(f"{tool} ({known[tool]})")
+    problems = []
+    if too_high:
+        problems.append(
+            f"the warden's allow list contains methods above --max-access '{ceiling}': "
+            f"{', '.join(sorted(too_high))}. Remove them or raise --max-access"
         )
-    return list(dict.fromkeys(names))
+    if unknown:
+        problems.append(
+            f"the warden's allow list contains methods that don't exist: {', '.join(sorted(unknown))}"
+        )
+    if problems:
+        raise ValueError("; and ".join(problems) + ".")
 
 
 def parse_arguments() -> argparse.Namespace:
@@ -100,7 +150,8 @@ def parse_arguments() -> argparse.Namespace:
         metavar="SERVICE",
         help=(
             f"Services to load, or 'all'. Available: {', '.join(available_services())}."
-            f" Defaults to: {' '.join(DEFAULT_SERVICES)}."
+            " Can't be used with a --warden file that has an 'allow' list, which chooses them."
+            f" Without it: {' '.join(DEFAULT_SERVICES)}."
         ),
     )
     parser.add_argument(
@@ -128,7 +179,8 @@ def main() -> None:
     ceiling = warden.config.max_access or "destructive"
     level = min(args.max_access, ceiling, key=ACCESS_LEVELS.index)
     try:
-        services = select_services(args.services)
+        check_allow_list(warden, level)
+        services = select_services(args.services, warden)
     except ValueError as err:
         sys.exit(f"error: {err}")
     create_server(services, Policy(max_access=level), warden).run(transport="stdio")

@@ -5,9 +5,10 @@
 #   - `allow`: delete the lines (or comment them out) for methods you don't want to exist.
 #   - `deny`, `require_approval`, `rate_limits`, `resources`: uncomment what you want and replace
 #     the placeholder ids and paths.
-# Run it with: globus-sdk-mcp --warden warden.full.example.yaml --services all
-# Only services you load with --services (default: auth, transfer, search, flows, compute) have
-# methods, so entries for the others do nothing. Extra entries are harmless.
+# Run it with: globus-sdk-mcp --warden warden.full.example.yaml
+# Don't pass --services with this file (the server refuses): the services that load are the ones
+# with a method in `allow` below, so trimming the list also trims what loads. For the same reason,
+# a lower --max-access (or max_access below) is refused until you delete the methods above it.
 #
 # Every method id is globus_sdk.<Client>.<method>. In the lists below, each line ends with:
 #   # <access level>, <direct or deferred>: summary

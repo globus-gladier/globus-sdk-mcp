@@ -65,9 +65,13 @@ uv run globus-sdk-mcp --max-access read         # read-only: write and destructi
 uv run globus-sdk-mcp --warden warden.tutorial-transfer.example.yaml  # only what the config allows
 ```
 
-Default `--services`, includes auth, transfer, search, flows and compute.
+Options `--services` and `--max-access` can be used together to combine types of methods accross
+services. For instance, `--services transfer --max-access read` gives you all the
+read-only transfer tools.
 
-If using Warden, a Warden file can set its own `max_access`, and the stricter setting applies.
+Warden with an `allow` section provides selecting individual methods across services, a stricter
+alternative to `--services`.
+
 
 ## Adding Limits to the MCP Server
 
