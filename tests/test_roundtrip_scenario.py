@@ -35,6 +35,7 @@ def sdk(monkeypatch: pytest.MonkeyPatch) -> Mock:
     client = Mock()
     client.operation_ls.return_value = Mock(data={"path": "/", "DATA": []})
     client.submit_transfer.return_value = Mock(data={"task_id": "t1"})
+    client.submit_delete.return_value = Mock(data={"task_id": "t2"})
     client.get_task.return_value = Mock(data={"task_id": "t1", "status": "SUCCEEDED"})
     monkeypatch.setattr("globus_sdk_mcp.core.get_client", lambda ctx, cls, **init: client)
     monkeypatch.setattr("globus_sdk_mcp.context.get_globus_app", lambda: Mock())
@@ -163,18 +164,57 @@ async def test_a_refusal_in_the_middle_does_not_block_what_is_allowed(agent, sdk
     ]
 
 
+def delete(collection: str, *paths: str) -> dict[str, Any]:
+    return {
+        "method": P + "submit_delete",
+        "arguments": {"endpoint": collection, "DATA": [{"path": p} for p in paths]},
+    }
+
+
 @pytest.mark.anyio
-async def test_deleting_and_other_tools_do_not_exist_for_this_agent(agent, sdk):
+async def test_other_tools_do_not_exist_for_this_agent(agent, sdk):
     async with agent as c:
         names = {t.name for t in (await c.list_tools()).tools}
-        assert P + "submit_delete" not in names and P + "endpoint_search" not in names
-        for method in ("submit_delete", "operation_mkdir"):
-            denied = await c.call_tool(
-                "call_destructive_method" if method == "submit_delete" else "call_write_method",
-                {"method": P + method, "arguments": {}},
-            )
-            assert denied.is_error
+        assert P + "endpoint_search" not in names and P + "operation_mkdir" not in names
+        denied = await c.call_tool(
+            "call_write_method", {"method": P + "operation_mkdir", "arguments": {}}
+        )
+        assert denied.is_error
     assert sdk.method_calls == []
+
+
+@pytest.mark.anyio
+async def test_it_can_delete_what_it_copied_inside_the_allowed_folder(agent, sdk, sink):
+    async with agent as c:
+        result = await c.call_tool(
+            "call_destructive_method", delete(T2, "/~/mcp_testing/file1.txt")
+        )
+    assert not result.is_error
+    assert sdk.submit_delete.call_count == 1
+    decision = sink.events[0]
+    assert decision["outcome"] == "allowed" and decision["tool"] == P + "submit_delete"
+    assert decision["access"] == "destructive" and decision["via"] == "deferred"
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("collection", "paths", "reason"),
+    [
+        (T2, ["/~/other/file1.txt"], "write access to '/~/other/file1.txt'"),
+        (T2, ["/~/mcp_testing/file1.txt", "/~/keep.txt"], "write access to '/~/keep.txt'"),
+        (T2, ["/~/mcp_testing/../keep.txt"], "contain no '..'"),
+        (T1, ["/share/godata/file1.txt"], "write access to '/share/godata/file1.txt'"),
+    ],
+    ids=["outside the folder", "one path outside", "path traversal", "tutorial 1"],
+)
+async def test_deletes_outside_the_allowed_folder_are_refused(
+    agent, sdk, sink, collection, paths, reason
+):
+    async with agent as c:
+        result = await c.call_tool("call_destructive_method", delete(collection, *paths))
+    assert result.is_error and reason in result.content[0].text
+    assert sdk.method_calls == []
+    assert [e["outcome"] for e in sink.events] == ["denied"]
 
 
 @pytest.mark.anyio
