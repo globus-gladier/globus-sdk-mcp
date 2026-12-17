@@ -1,5 +1,5 @@
 # The warden config for tests/test_roundtrip_scenario.py. A frozen copy, so editing the live-test
-# config under docs/agent-testing doesn't change what the tests check. It models the same
+# config under tests/live-agent-runs doesn't change what the tests check. It models the same
 # situation: copy FROM Tutorial Collection 1 TO Tutorial Collection 2, and delete what was copied.
 # Rate limits are set by the tests that need them.
 

@@ -1,0 +1,42 @@
+# Warden config for live agent runs (tests/live-agent-runs).
+# The model may copy FROM Globus Tutorial Collection 1 TO Tutorial Collection 2, and delete what it
+# copied (deleting counts as writing, so only under /~/mcp_testing/). Nothing else.
+# Run with: globus-sdk-mcp --warden tests/live-agent-runs/warden.yaml
+#
+#   Globus Tutorial Collection 1  6c54cade-bde5-45c1-bdea-f4bd71dba2cc   (read only)
+#   Globus Tutorial Collection 2  31ce9ba0-176d-45a5-add3-f37d233ba47d   (write to one folder)
+#
+# Home directories are written "/~/" in Globus; the warden never expands it.
+
+allow:
+  - tools:
+      - globus_sdk.TransferClient.endpoint_search   # finds collections by name; listing them still needs a rule below
+      - globus_sdk.TransferClient.operation_ls
+      - globus_sdk.TransferClient.submit_transfer
+      - globus_sdk.TransferClient.submit_delete
+      - globus_sdk.TransferClient.get_task
+      - globus_sdk.TransferClient.task_list
+      - globus_sdk.TransferClient.task_event_list
+      - list_methods        # submit_delete is deferred: the agent finds it through these two
+      - describe_method
+
+max_access: destructive        # submit_delete is the only destructive method allowed
+
+resources:
+  - name: Globus Tutorial Collection 1    # Tutorial Collection 1: read only
+    collection: 6c54cade-bde5-45c1-bdea-f4bd71dba2cc
+    read: ["/home/share/", "/~/"]
+  - name: Globus Tutorial Collection 2    # Tutorial Collection 2: one folder
+    collection: 31ce9ba0-176d-45a5-add3-f37d233ba47d
+    read: ["/~/mcp_testing/"]    # so the model can check what it copied
+    write: ["/~/mcp_testing/"]   # copies and deletes land here
+
+rate_limits:
+  - access: [read, write, destructive]
+    limit: 2
+    per: 5
+
+audit:
+  file: agent-test.audit.jsonl
+  include_arguments: true
+  fail_closed: [write, destructive]

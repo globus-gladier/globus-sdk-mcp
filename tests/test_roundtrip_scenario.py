@@ -1,7 +1,7 @@
 """The round-trip agent test, with a fake SDK: copy Tutorial 1 -> Tutorial 2 works, the reverse and
 anything outside the allowed folders is refused, and the audit log shows every decision.
 
-The live version of this scenario, driven by a real agent, is docs/agent-testing/README.md. These
+The live version of this scenario, driven by a real agent, is in tests/live-agent-runs. These
 tests use their own copy of its warden config (tests/data/roundtrip_warden.yaml), so changing the
 live-test config doesn't affect them."""
 

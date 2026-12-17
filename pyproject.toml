@@ -50,3 +50,8 @@ known-first-party = ["globus_sdk_mcp", "tests"]
 
 [tool.mypy]
 strict = true
+
+[tool.pytest.ini_options]
+# tests/live-agent-runs holds briefs, configs and reports for runs driven by a real agent. They are
+# run by hand, not collected as unit tests.
+norecursedirs = ["live-agent-runs", ".*", "*.egg"]
