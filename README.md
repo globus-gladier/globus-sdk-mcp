@@ -69,7 +69,7 @@ Omit `env` to log in as yourself. The flags after `globus-sdk-mcp` are described
 
 ## Auth
 
-- **As yourself (default).** 
+- **As yourself** 
   - **Note:** this is untested. Use at your own risk.
 - **As a client identity.** Set both env vars `GLOBUS_CLIENT_ID` and `GLOBUS_CLIENT_SECRET` to act as a Globus
   confidential client. It's best from a security perspective to run in this mode. I recommend relying on
