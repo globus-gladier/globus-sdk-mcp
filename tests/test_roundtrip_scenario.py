@@ -236,13 +236,13 @@ async def test_deletes_outside_the_allowed_folder_are_refused(
 
 
 @pytest.mark.anyio
-async def test_writes_are_rate_limited(agent, sdk, sink):
-    ok = FORWARD[1]
+async def test_reads_are_rate_limited(agent, sdk, sink):
+    listing = FORWARD[0]
     async with agent as c:
-        results = [await attempt(c, *ok) for _ in range(4)]
+        results = [await attempt(c, *listing) for _ in range(4)]
     assert [r.is_error for r in results] == [False, False, False, True]
     assert "rate" in results[3].content[0].text.lower()
-    assert sdk.submit_transfer.call_count == 3
+    assert sdk.operation_ls.call_count == 3
     last = [e for e in sink.events if e["event"] == "decision"][-1]
     assert last["outcome"] == "throttled" and "rate" in last["rule"]
 
