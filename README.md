@@ -90,6 +90,20 @@ uv run globus-sdk-mcp --max-access read         # read-only: write and destructi
 uv run globus-sdk-mcp --warden warden.tutorial-transfer.example.yaml  # only what the config allows
 ```
 
+### HTTP mode
+
+By default the client starts the server itself and talks to it over stdio. To run one long-lived
+server that several clients connect to, use streamable HTTP:
+
+```
+uv run globus-sdk-mcp --transport http                      # http://127.0.0.1:8000/mcp
+uv run globus-sdk-mcp --transport http --port 9000 --path /globus
+claude mcp add --transport http globus http://127.0.0.1:8000/mcp
+```
+
+`--host`, `--port`, `--path` and `--tokens-file` only work with `--transport http`. The server
+listens on this machine only unless you pass another `--host`.
+
 ## Adding Limits to the MCP Server
 
 Options `--services` and `--max-access` can be used together to combine types of methods accross
@@ -143,3 +157,25 @@ provides broad access to tools without adding additional context.
 
 If you want to minimize your context, use `--services` to load only the services you need, or use 
 Warden to restrict down to only individual methods you want to use.
+
+### Requiring a bearer token
+
+Without tokens, **there is no authentication on the HTTP endpoint**: whoever can reach the port acts
+with the server's Globus identity (the client credentials, or the login it was started with),
+limited only by `--max-access` and the warden. To require a token, give the server a list of the
+tokens it accepts, in a file (one per line, `#` comments allowed), in the environment, or both:
+
+```
+python -c 'import secrets; print(secrets.token_urlsafe(32))' >> tokens.txt   # one per client
+chmod 600 tokens.txt
+uv run globus-sdk-mcp --transport http --tokens-file tokens.txt
+
+GLOBUS_SDK_MCP_TOKENS=token-one,token-two uv run globus-sdk-mcp --transport http
+```
+
+Every request must then send `Authorization: Bearer <token>` with one of them, or it gets a 401
+before reaching any MCP code. For Claude Code:
+
+```
+claude mcp add --transport http globus http://127.0.0.1:8000/mcp --header "Authorization: Bearer <token>"
+```

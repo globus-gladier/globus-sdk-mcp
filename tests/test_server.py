@@ -1,4 +1,9 @@
+import sys
+
 import pytest
+from globus_aps_mcp_warden import Warden
+
+from globus_sdk_mcp import server
 
 
 def test_default_services_are_the_common_ones():
@@ -130,3 +135,85 @@ def test_show_permissions_uses_resource_names(capsys, monkeypatch):
     out = capsys.readouterr().out
     assert "Tutorial 1 (6c54cade-bde5-45c1-bdea-f4bd71dba2cc): /a/" in out
     assert "[0] collection: Tutorial 1 (6c54cade" in out
+
+
+# -- transports ---------------------------------------------------------------------------------
+
+
+class FakeServer:
+    def __init__(self) -> None:
+        self.runs: list[tuple[str, dict]] = []
+
+    def run(self, transport: str, **kwargs) -> None:
+        self.runs.append((transport, kwargs))
+
+
+def run_main(monkeypatch, *argv: str) -> FakeServer:
+    fake = FakeServer()
+    monkeypatch.setattr(server, "create_server", lambda *a, **k: fake)
+    monkeypatch.setattr(server, "serve_http", lambda srv, **kw: fake.runs.append(("http", kw)))
+    monkeypatch.delenv("GLOBUS_SDK_MCP_TOKENS", raising=False)
+    monkeypatch.setattr(sys, "argv", ["x", "--services", "transfer", *argv])
+    server.main()
+    return fake
+
+
+def test_stdio_is_the_default(monkeypatch):
+    assert run_main(monkeypatch).runs == [("stdio", {})]
+
+
+def test_http_mode_serves_streamable_http_on_localhost_by_default(monkeypatch, capsys):
+    fake = run_main(monkeypatch, "--transport", "http")
+    assert fake.runs == [
+        ("http", {"host": "127.0.0.1", "port": 8000, "path": "/mcp", "tokens": []})
+    ]
+    err = capsys.readouterr().err
+    assert "http://127.0.0.1:8000/mcp" in err and "warning" not in err
+
+
+def test_http_mode_takes_a_host_port_and_path(monkeypatch):
+    fake = run_main(
+        monkeypatch, "--transport", "http", "--host", "::1", "--port", "9000", "--path", "/globus"
+    )
+    assert fake.runs == [("http", {"host": "::1", "port": 9000, "path": "/globus", "tokens": []})]
+
+
+@pytest.mark.parametrize("host", ["0.0.0.0", "192.168.1.5", "example.org"])
+def test_listening_beyond_this_machine_warns_that_there_is_no_authentication(
+    monkeypatch, capsys, host
+):
+    run_main(monkeypatch, "--transport", "http", "--host", host)
+    assert "no authentication" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("argv", "message"),
+    [
+        (["--port", "9000"], "--port only work with --transport http"),
+        (["--host", "0.0.0.0", "--path", "/x"], "--host, --path only work"),
+        (["--transport", "http", "--port", "0"], "between 1 and 65535"),
+        (["--transport", "http", "--port", "70000"], "between 1 and 65535"),
+        (["--transport", "http", "--path", "mcp"], "must start with '/'"),
+    ],
+)
+def test_bad_transport_options_are_rejected(monkeypatch, capsys, argv, message):
+    monkeypatch.setattr(sys, "argv", ["x", *argv])
+    with pytest.raises(SystemExit):
+        server.parse_arguments()
+    assert message in capsys.readouterr().err
+
+
+def test_the_session_start_record_says_which_transport(monkeypatch, tmp_path):
+    events: list[dict] = []
+
+    class Sink:
+        def emit(self, event: dict) -> None:
+            events.append(event)
+
+    monkeypatch.setattr(server, "create_server", lambda *a, **k: FakeServer())
+    monkeypatch.setattr(server, "Warden", lambda config=None: Warden(config, sink=Sink()))
+    cfg = tmp_path / "w.yaml"
+    cfg.write_text("audit: {}\n")
+    monkeypatch.setattr(sys, "argv", ["x", "--warden", str(cfg), "--services", "transfer"])
+    server.main()
+    assert events[0]["event"] == "session_start" and events[0]["transport"] == "stdio"

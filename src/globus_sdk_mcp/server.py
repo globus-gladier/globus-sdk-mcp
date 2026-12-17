@@ -1,4 +1,5 @@
 import argparse
+import os
 import sys
 from collections.abc import Iterable
 from importlib.metadata import version as _get_distribution_version
@@ -10,12 +11,16 @@ from mcp.server.mcpserver import MCPServer
 from globus_sdk_mcp.adapters import register_direct
 from globus_sdk_mcp.catalog import CatalogEntry, available_services, load_catalog
 from globus_sdk_mcp.context import lifespan
+from globus_sdk_mcp.http import TOKENS_ENV_VAR, load_tokens
+from globus_sdk_mcp.http import serve as serve_http
 from globus_sdk_mcp.meta import DESCRIBE_TOOL, LIST_TOOL, register_meta
 from globus_sdk_mcp.permissions_report import permissions_report
 from globus_sdk_mcp.policy import Policy
 from globus_sdk_mcp.resolver import catalog_resolver
 from globus_sdk_mcp.spec import ACCESS_LEVELS
 
+TRANSPORTS = ("stdio", "http")
+DEFAULT_HOST, DEFAULT_PORT, DEFAULT_PATH = "127.0.0.1", 8000, "/mcp"
 DEFAULT_SERVICES = ("auth", "transfer", "search", "flows", "compute")
 
 SERVER_INSTRUCTIONS = """\
@@ -185,7 +190,57 @@ def parse_arguments() -> argparse.Namespace:
             " resource rules that apply to each, then exit without starting the server."
         ),
     )
-    return parser.parse_args()
+    parser.add_argument(
+        "--transport",
+        choices=TRANSPORTS,
+        default="stdio",
+        help=(
+            "How clients connect: 'stdio' (the client starts this process; the default) or 'http'"
+            " (streamable HTTP, one server for many clients). Unless bearer tokens are set (see"
+            " --tokens-file), whoever can reach the port acts with this server's Globus identity."
+        ),
+    )
+    parser.add_argument(
+        "--host",
+        help=f"HTTP only: address to listen on. Default {DEFAULT_HOST} (this machine only).",
+    )
+    parser.add_argument(
+        "--port",
+        type=int,
+        help=f"HTTP only: port to listen on. Default {DEFAULT_PORT}.",
+    )
+    parser.add_argument(
+        "--path",
+        help=f"HTTP only: URL path of the endpoint. Default {DEFAULT_PATH}.",
+    )
+    parser.add_argument(
+        "--tokens-file",
+        type=Path,
+        metavar="FILE",
+        help=(
+            "HTTP only: file of accepted bearer tokens, one per line (# comments allowed). Requests"
+            " must then send 'Authorization: Bearer <token>'. Tokens can also be given in the"
+            f" {TOKENS_ENV_VAR} environment variable, comma separated; both are combined."
+        ),
+    )
+    args = parser.parse_args()
+    http_only = {
+        "--host": args.host,
+        "--port": args.port,
+        "--path": args.path,
+        "--tokens-file": args.tokens_file,
+    }
+    if args.transport != "http" and (given := [f for f, v in http_only.items() if v is not None]):
+        parser.error(f"{', '.join(given)} only work with --transport http")
+    if args.port is not None and not 0 < args.port < 65536:
+        parser.error("--port must be between 1 and 65535")
+    if args.path is not None and not args.path.startswith("/"):
+        parser.error("--path must start with '/'")
+    return args
+
+
+def is_local(host: str) -> bool:
+    return host in ("localhost", "::1") or host.startswith("127.")
 
 
 def main() -> None:
@@ -204,13 +259,46 @@ def main() -> None:
         catalog = visible_catalog(services, policy, warden)
         print(permissions_report(catalog, warden, level, services))
         return
+    tokens: list[str] = []
+    if args.transport == "http":
+        try:
+            tokens = load_tokens(args.tokens_file)
+        except ValueError as err:
+            sys.exit(f"error: {err}")
+    elif os.environ.get(TOKENS_ENV_VAR):
+        print(f"warning: {TOKENS_ENV_VAR} is ignored with --transport stdio.", file=sys.stderr)
     warden.record_session_start(
         config_file=args.warden,
         server=f"globus-sdk-mcp {_get_distribution_version('globus-sdk-mcp')}",
         services=services,
         access_ceiling=level,
+        transport=args.transport,
+        bearer_tokens_required=bool(tokens) if args.transport == "http" else None,
     )
-    create_server(services, policy, warden).run(transport="stdio")
+    server = create_server(services, policy, warden)
+    if args.transport == "stdio":
+        server.run(transport="stdio")
+        return
+    host, port, path = (
+        args.host or DEFAULT_HOST,
+        args.port or DEFAULT_PORT,
+        args.path or DEFAULT_PATH,
+    )
+    if not is_local(host):
+        print(
+            f"warning: listening on {host} with no authentication. Anyone who can reach this port"
+            " can use this server's Globus identity, within what the warden allows."
+            if not tokens
+            else f"warning: listening on {host} over plain HTTP, so bearer tokens are sent"
+            " unencrypted. Put TLS in front of it (a reverse proxy or tunnel).",
+            file=sys.stderr,
+        )
+    print(
+        f"serving MCP over HTTP at http://{host}:{port}{path}, "
+        + (f"{len(tokens)} bearer token(s) accepted" if tokens else "no token required"),
+        file=sys.stderr,
+    )
+    serve_http(server, host=host, port=port, path=path, tokens=tokens)
 
 
 if __name__ == "__main__":
