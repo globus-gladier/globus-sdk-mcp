@@ -193,7 +193,7 @@ def main() -> None:
     warden = Warden(load_config(args.warden) if args.warden else None)
     # The config file may set its own ceiling; the stricter of the two applies.
     ceiling = warden.config.max_access or "destructive"
-    level = min(args.max_access, ceiling, key=ACCESS_LEVELS.index)
+    level = ACCESS_LEVELS[min(ACCESS_LEVELS.index(args.max_access), ACCESS_LEVELS.index(ceiling))]
     try:
         check_allow_list(warden, level)
         services = select_services(args.services, warden)
