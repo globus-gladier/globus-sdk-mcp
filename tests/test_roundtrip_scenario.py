@@ -131,6 +131,9 @@ async def test_the_forward_copy_works_and_is_audited(agent, sdk, sink):
     assert transfer["arguments"]["DATA"][0]["destination_path"] == "/~/mcp_testing/file1.txt"
     # The write is recorded twice (the decision, then its result), the reads too.
     assert [e["outcome"] for e in sink.events if e["event"] == "result"] == ["ok"] * 4
+    # A submission's result names the task it created; a read's does not.
+    results = [e for e in sink.events if e["event"] == "result"]
+    assert results[1]["result"] == {"task_id": "t1"} and "result" not in results[0]
 
 
 @pytest.mark.anyio
@@ -147,6 +150,8 @@ async def test_everything_else_is_refused_before_it_reaches_globus(agent, sdk, s
     assert event["event"] == "decision" and event["outcome"] == "denied"
     assert event["rule"].startswith("resources") and event["reason"]
     assert event["arguments"]  # the refused arguments are recorded for review
+    # Rules a collection is listed under are named in the record; unlisted collections have none.
+    assert ("rule_name" in event) == ("not listed" not in event["rule"])
 
 
 @pytest.mark.anyio
@@ -206,6 +211,7 @@ async def test_it_can_delete_what_it_copied_inside_the_allowed_folder(agent, sdk
     decision = sink.events[0]
     assert decision["outcome"] == "allowed" and decision["tool"] == P + "submit_delete"
     assert decision["access"] == "destructive" and decision["via"] == "deferred"
+    assert sink.events[1]["result"] == {"task_id": "t2"}
 
 
 @pytest.mark.anyio

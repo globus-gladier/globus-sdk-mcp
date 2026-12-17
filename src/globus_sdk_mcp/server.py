@@ -204,6 +204,12 @@ def main() -> None:
         catalog = visible_catalog(services, policy, warden)
         print(permissions_report(catalog, warden, level, services))
         return
+    warden.record_session_start(
+        config_file=args.warden,
+        server=f"globus-sdk-mcp {_get_distribution_version('globus-sdk-mcp')}",
+        services=services,
+        access_ceiling=level,
+    )
     create_server(services, policy, warden).run(transport="stdio")
 
 
