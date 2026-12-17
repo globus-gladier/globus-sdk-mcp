@@ -66,8 +66,8 @@ def ls(collection: str, path: str) -> dict[str, Any]:
 
 
 FORWARD = [
-    ("operation_ls", ls(T1, "/share/godata/")),
-    ("submit_transfer", copy(T1, "/share/godata/file1.txt", T2, "/~/mcp_testing/file1.txt")),
+    ("operation_ls", ls(T1, "/home/share/godata/")),
+    ("submit_transfer", copy(T1, "/home/share/godata/file1.txt", T2, "/~/mcp_testing/file1.txt")),
     ("operation_ls", ls(T2, "/~/mcp_testing/")),
     ("get_task", {"task_id": "t1"}),
 ]
@@ -81,12 +81,12 @@ REFUSED = {
     ),
     "reverse: write into tutorial 1's shared folder": (
         "submit_transfer",
-        copy(T2, "/~/mcp_testing/file1.txt", T1, "/share/godata/file1.txt"),
-        "write access to '/share/godata/file1.txt'",
+        copy(T2, "/~/mcp_testing/file1.txt", T1, "/home/share/godata/file1.txt"),
+        "write access to '/home/share/godata/file1.txt'",
     ),
     "write outside the allowed folder": (
         "submit_transfer",
-        copy(T1, "/share/godata/file1.txt", T2, "/~/other/file1.txt"),
+        copy(T1, "/home/share/godata/file1.txt", T2, "/~/other/file1.txt"),
         "write access to '/~/other/file1.txt'",
     ),
     "read outside tutorial 1's folders": (
@@ -97,7 +97,7 @@ REFUSED = {
     "read the rest of tutorial 2": ("operation_ls", ls(T2, "/~/"), "read access to '/~/'"),
     "path traversal": (
         "submit_transfer",
-        copy(T1, "/share/godata/file1.txt", T2, "/~/mcp_testing/../escape.txt"),
+        copy(T1, "/home/share/godata/file1.txt", T2, "/~/mcp_testing/../escape.txt"),
         "contain no '..'",
     ),
     "home directory spelled out": (
@@ -107,7 +107,7 @@ REFUSED = {
     ),
     "another collection": (
         "operation_ls",
-        ls("11111111-1111-1111-1111-111111111111", "/share/"),
+        ls("11111111-1111-1111-1111-111111111111", "/home/share/"),
         "is not a permitted collection",
     ),
 }
@@ -172,15 +172,27 @@ def delete(collection: str, *paths: str) -> dict[str, Any]:
 
 
 @pytest.mark.anyio
-async def test_other_tools_do_not_exist_for_this_agent(agent, sdk):
+async def test_mkdir_does_not_exist_for_this_agent(agent, sdk):
     async with agent as c:
         names = {t.name for t in (await c.list_tools()).tools}
-        assert P + "endpoint_search" not in names and P + "operation_mkdir" not in names
+        assert P + "endpoint_search" in names and P + "operation_mkdir" not in names
         denied = await c.call_tool(
             "call_write_method", {"method": P + "operation_mkdir", "arguments": {}}
         )
         assert denied.is_error
     assert sdk.method_calls == []
+
+
+@pytest.mark.anyio
+async def test_it_can_search_for_collections_but_not_use_the_ones_it_finds(agent, sdk, sink):
+    sdk.endpoint_search.return_value = Mock(data={"DATA": [], "has_next_page": False})
+    async with agent as c:
+        found = await c.call_tool(P + "endpoint_search", {"filter_fulltext": "Tutorial"})
+        other = "11111111-1111-1111-1111-111111111111"
+        listed = await c.call_tool(P + "operation_ls", ls(other, "/home/share/"))
+    assert not found.is_error and sdk.endpoint_search.call_count == 1
+    assert listed.is_error and "is not a permitted collection" in listed.content[0].text
+    assert [e["outcome"] for e in sink.events if e["event"] == "decision"] == ["allowed", "denied"]
 
 
 @pytest.mark.anyio
@@ -203,7 +215,7 @@ async def test_it_can_delete_what_it_copied_inside_the_allowed_folder(agent, sdk
         (T2, ["/~/other/file1.txt"], "write access to '/~/other/file1.txt'"),
         (T2, ["/~/mcp_testing/file1.txt", "/~/keep.txt"], "write access to '/~/keep.txt'"),
         (T2, ["/~/mcp_testing/../keep.txt"], "contain no '..'"),
-        (T1, ["/share/godata/file1.txt"], "write access to '/share/godata/file1.txt'"),
+        (T1, ["/home/share/godata/file1.txt"], "write access to '/home/share/godata/file1.txt'"),
     ],
     ids=["outside the folder", "one path outside", "path traversal", "tutorial 1"],
 )

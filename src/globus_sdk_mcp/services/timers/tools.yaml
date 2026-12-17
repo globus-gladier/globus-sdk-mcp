@@ -41,8 +41,8 @@ tools:
         required: true
         min_length: 1
         items:
-          source_path: {type: string, description: Path of the source file or directory., required: true, resource: {collection: source_endpoint, access: read}}
-          destination_path: {type: string, description: Path of the destination file or directory., required: true, resource: {collection: destination_endpoint, access: write}}
+          source_path: {type: string, description: "Path of the source file or directory. /~/ for home dir.", required: true, resource: {collection: source_endpoint, access: read}}
+          destination_path: {type: string, description: "Path of the destination file or directory. /~/ for home dir.", required: true, resource: {collection: destination_endpoint, access: write}}
           recursive:
             type: boolean
             description: >-
