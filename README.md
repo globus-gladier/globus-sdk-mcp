@@ -18,7 +18,7 @@ max_access: write
 resources:
   - collection: 6c54cade-bde5-45c1-bdea-f4bd71dba2cc
     name: "Tutorial Collection 1"
-    read: ["/share/", "/~/"]
+    read: ["/home/share/", "/~/"]
     write: ["/~/mcp_testing"]
 ```
 
@@ -29,10 +29,10 @@ Warden can be found here: https://github.com/globus-gladier/globus-aps-mcp-warde
 Currently exposes most Globus SDK methods:
 
 - **Transfer:** everything but Endpoint Manager and Subscription
-- **Flows:** all but creating, updating and deleting flows.
+- **Flows:** Some support for reading/running/listing flows and runs
 - **Search:**: full support
-- **Groups:**: full v2 support
-- **GCS:** full support minus Storage gateways and credentials
+- **Groups:** v2 support, except subscription and identity-preference methods
+- **GCS:** mostly supported minus Storage gateways and credential handling
 - **Timers:** full support minus legacy
 - **Compute:** full v3 support
 - **Auth:** Only userinfo, identity lookup and identity providers.
@@ -84,7 +84,7 @@ There are two main ways to run this mcp server:
 
 ```
 # from a checkout of this repository:
-uv run globus-sdk-mcp                           # default services, no restrictions, stdio transport
+uv run globus-sdk-mcp                           # default services (auth, transfer, search, flows, compute), no restrictions, stdio transport
 uv run globus-sdk-mcp --services transfer flows # exactly these services (or `all`)
 uv run globus-sdk-mcp --max-access read         # read-only: write and destructive tools are not registered
 uv run globus-sdk-mcp --warden warden.tutorial-transfer.example.yaml  # only what the config allows
@@ -99,7 +99,7 @@ read-only transfer tools.
 Warden with an `allow` section provides selecting individual methods across services, a stricter
 alternative to `--services`.
 
-Use `--show-permissions` to check what a configuration permits before you run it. 
+Use `--show-permissions` to see parsed configuration rules before you run the server. 
 
 ### Limit by Access Levels
 
@@ -136,7 +136,7 @@ A full list of methods and resources is here: `warden.full.example.yaml`
 ### Context
 
 Context depends on which services or methods you configure. With the default services, the
-tool list takes roughly 7K tokens, or roughly 4K with `--max-access read`. Most methods are
+tool list takes roughly 8K tokens, or roughly 5K with `--max-access read`. Most methods are
 `deferred`, such that they are not automatically loaded into context. The downside is your
 LLM may need to search for the methods it needs, but this is a nice easy middle-ground that
 provides broad access to tools without adding additional context.
