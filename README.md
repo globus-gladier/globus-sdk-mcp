@@ -2,6 +2,26 @@
 
 A highly experimental MCP server for more directly wrapping the Globus SDK Service methods, to be used as a general purpose MCP server, minimizing context usage, and with variable configurability to limit read/write and destructive behaviors as needed. Includes Warden bindings for adding access controls and auditing if desired.
 
+Run it wide open, in read-only mode, or lock it down to only transfer on a specific collection!
+
+A TLDR is here: 
+
+```yaml
+allow:
+  - tools:
+      - globus_sdk.TransferClient.operation_ls
+      - globus_sdk.TransferClient.submit_transfer
+      - globus_sdk.TransferClient.get_task
+
+max_access: write
+
+resources:
+  - collection: 6c54cade-bde5-45c1-bdea-f4bd71dba2cc
+    name: "Tutorial Collection 1"
+    read: ["/share/", "/~/"]
+    write: ["/~/mcp_testing"]
+```
+
 Warden can be found here: https://github.com/globus-gladier/globus-aps-mcp-warden
 
 ## What it exposes
@@ -121,5 +141,5 @@ tool list takes roughly 7K tokens, or roughly 4K with `--max-access read`. Most 
 LLM may need to search for the methods it needs, but this is a nice easy middle-ground that
 provides broad access to tools without adding additional context.
 
-If you want to minimize your context, use `--services` to load only the services you need, use 
+If you want to minimize your context, use `--services` to load only the services you need, or use 
 Warden to restrict down to only individual methods you want to use.
