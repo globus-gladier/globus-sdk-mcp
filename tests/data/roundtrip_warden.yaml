@@ -1,0 +1,31 @@
+# The warden config for tests/test_roundtrip_scenario.py. A frozen copy, so editing the live-test
+# config under docs/agent-testing doesn't change what the tests check. It models the same
+# situation: copy FROM Tutorial Collection 1 TO Tutorial Collection 2, and delete what was copied.
+# Rate limits are set by the tests that need them.
+
+allow:
+  - tools:
+      - globus_sdk.TransferClient.endpoint_search
+      - globus_sdk.TransferClient.operation_ls
+      - globus_sdk.TransferClient.submit_transfer
+      - globus_sdk.TransferClient.submit_delete
+      - globus_sdk.TransferClient.get_task
+      - globus_sdk.TransferClient.task_list
+      - globus_sdk.TransferClient.task_event_list
+      - list_methods
+      - describe_method
+
+max_access: destructive
+
+resources:
+  - name: Globus Tutorial Collection 1
+    collection: 6c54cade-bde5-45c1-bdea-f4bd71dba2cc
+    read: ["/home/share/", "/~/"]
+  - name: Globus Tutorial Collection 2
+    collection: 31ce9ba0-176d-45a5-add3-f37d233ba47d
+    read: ["/~/mcp_testing/"]
+    write: ["/~/mcp_testing/"]
+
+audit:
+  include_arguments: true
+  fail_closed: [write, destructive]

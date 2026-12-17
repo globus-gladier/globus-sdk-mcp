@@ -1,8 +1,9 @@
 """The round-trip agent test, with a fake SDK: copy Tutorial 1 -> Tutorial 2 works, the reverse and
 anything outside the allowed folders is refused, and the audit log shows every decision.
 
-The live version of this scenario, driven by a real agent, is docs/agent-testing/README.md. Both use
-docs/agent-testing/warden.yaml."""
+The live version of this scenario, driven by a real agent, is docs/agent-testing/README.md. These
+tests use their own copy of its warden config (tests/data/roundtrip_warden.yaml), so changing the
+live-test config doesn't affect them."""
 
 import json
 from pathlib import Path
@@ -11,12 +12,13 @@ from unittest.mock import Mock
 
 import pytest
 from globus_aps_mcp_warden import Warden, load_config
+from globus_aps_mcp_warden.config import RateLimitRule
 from mcp.client import Client
 
 from globus_sdk_mcp.policy import Policy
 from globus_sdk_mcp.server import create_server
 
-CONFIG = Path(__file__).parent.parent / "docs" / "agent-testing" / "warden.yaml"
+CONFIG = Path(__file__).parent / "data" / "roundtrip_warden.yaml"
 T1 = "6c54cade-bde5-45c1-bdea-f4bd71dba2cc"  # read only
 T2 = "31ce9ba0-176d-45a5-add3-f37d233ba47d"  # /~/mcp_testing/ only
 P = "globus_sdk.TransferClient."
@@ -49,8 +51,14 @@ def sink() -> Sink:
 
 @pytest.fixture
 def agent(sdk: Mock, sink: Sink) -> Client:
-    warden = Warden(load_config(CONFIG), sink=sink)
-    return Client(create_server(["transfer"], Policy(), warden), mode="legacy")
+    return client(sink)
+
+
+def client(sink: Sink, *limits: dict[str, Any]) -> Client:
+    """The round-trip warden, with the given rate limits (none by default)."""
+    config = load_config(CONFIG)
+    config.rate_limits = [RateLimitRule.model_validate(rule) for rule in limits]
+    return Client(create_server(["transfer"], Policy(), Warden(config, sink=sink)), mode="legacy")
 
 
 def copy(src: str, src_path: str, dst: str, dst_path: str) -> dict[str, Any]:
@@ -236,15 +244,29 @@ async def test_deletes_outside_the_allowed_folder_are_refused(
 
 
 @pytest.mark.anyio
-async def test_reads_are_rate_limited(agent, sdk, sink):
-    listing = FORWARD[0]
+async def test_reads_are_rate_limited_and_writes_are_not_counted(sdk, sink):
+    listing, copy_ = FORWARD[0], FORWARD[1]
+    agent = client(sink, {"access": ["read"], "limit": 3, "per": 60})
     async with agent as c:
         results = [await attempt(c, *listing) for _ in range(4)]
+        write = await attempt(c, *copy_)  # a different access level has its own (no) budget
     assert [r.is_error for r in results] == [False, False, False, True]
     assert "rate" in results[3].content[0].text.lower()
     assert sdk.operation_ls.call_count == 3
-    last = [e for e in sink.events if e["event"] == "decision"][-1]
-    assert last["outcome"] == "throttled" and "rate" in last["rule"]
+    assert not write.is_error
+    throttled = [e for e in sink.events if e["outcome"] == "throttled"]
+    assert len(throttled) == 1 and "rate" in throttled[0]["rule"]
+
+
+@pytest.mark.anyio
+async def test_one_limit_can_cover_every_access_level(sdk, sink):
+    agent = client(sink, {"access": ["read", "write", "destructive"], "limit": 2, "per": 60})
+    async with agent as c:
+        first = await attempt(c, *FORWARD[0])
+        second = await attempt(c, *FORWARD[1])
+        third = await c.call_tool("call_destructive_method", delete(T2, "/~/mcp_testing/file1.txt"))
+    assert [first.is_error, second.is_error, third.is_error] == [False, False, True]
+    assert "rate" in third.content[0].text.lower() and sdk.submit_delete.call_count == 0
 
 
 @pytest.mark.anyio
