@@ -163,7 +163,7 @@ def test_stdio_is_the_default(monkeypatch):
 
 
 def test_http_mode_serves_streamable_http_on_localhost_by_default(monkeypatch, capsys):
-    fake = run_main(monkeypatch, "--transport", "http")
+    fake = run_main(monkeypatch, "--transport", "http", "--no-auth")
     assert fake.runs == [
         ("http", {"host": "127.0.0.1", "port": 8000, "path": "/mcp", "tokens": []})
     ]
@@ -173,7 +173,16 @@ def test_http_mode_serves_streamable_http_on_localhost_by_default(monkeypatch, c
 
 def test_http_mode_takes_a_host_port_and_path(monkeypatch):
     fake = run_main(
-        monkeypatch, "--transport", "http", "--host", "::1", "--port", "9000", "--path", "/globus"
+        monkeypatch,
+        "--transport",
+        "http",
+        "--host",
+        "::1",
+        "--port",
+        "9000",
+        "--path",
+        "/globus",
+        "--no-auth",
     )
     assert fake.runs == [("http", {"host": "::1", "port": 9000, "path": "/globus", "tokens": []})]
 
@@ -182,7 +191,7 @@ def test_http_mode_takes_a_host_port_and_path(monkeypatch):
 def test_listening_beyond_this_machine_warns_that_there_is_no_authentication(
     monkeypatch, capsys, host
 ):
-    run_main(monkeypatch, "--transport", "http", "--host", host)
+    run_main(monkeypatch, "--transport", "http", "--no-auth", "--host", host)
     assert "no authentication" in capsys.readouterr().err
 
 

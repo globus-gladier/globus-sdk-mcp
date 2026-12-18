@@ -96,13 +96,15 @@ By default the client starts the server itself and talks to it over stdio. To ru
 server that several clients connect to, use streamable HTTP:
 
 ```
-uv run globus-sdk-mcp --transport http                      # http://127.0.0.1:8000/mcp
-uv run globus-sdk-mcp --transport http --port 9000 --path /globus
-claude mcp add --transport http globus http://127.0.0.1:8000/mcp
+uv run globus-sdk-mcp --transport http --tokens-file tokens.txt   # http://127.0.0.1:8000/mcp
+uv run globus-sdk-mcp --transport http --tokens-file tokens.txt --port 9000 --path /globus
+claude mcp add --transport http globus http://127.0.0.1:8000/mcp --header "Authorization: Bearer <token>"
 ```
 
-`--host`, `--port`, `--path` and `--tokens-file` only work with `--transport http`. The server
-listens on this machine only unless you pass another `--host`.
+HTTP mode requires bearer tokens (see [Requiring a bearer token](#requiring-a-bearer-token)); to
+serve without any, pass `--no-auth` explicitly. `--host`, `--port`, `--path`, `--tokens-file` and
+`--no-auth` only work with `--transport http`. The server listens on this machine only unless you
+pass another `--host`.
 
 ## Adding Limits to the MCP Server
 
@@ -160,10 +162,11 @@ Warden to restrict down to only individual methods you want to use.
 
 ### Requiring a bearer token
 
-Without tokens, **there is no authentication on the HTTP endpoint**: whoever can reach the port acts
-with the server's Globus identity (the client credentials, or the login it was started with),
-limited only by `--max-access` and the warden. To require a token, give the server a list of the
-tokens it accepts, in a file (one per line, `#` comments allowed), in the environment, or both:
+HTTP mode **refuses to start without at least one bearer token** (an empty or missing token file,
+or an empty `GLOBUS_SDK_MCP_TOKENS`, counts as none). Otherwise whoever could reach the port would
+act with the server's Globus identity (the client credentials, or the login it was started with),
+limited only by `--max-access` and the warden. Give the server a list of the tokens it accepts, in
+a file (one per line, `#` comments allowed), in the environment, or both:
 
 ```
 python -c 'import secrets; print(secrets.token_urlsafe(32))' >> tokens.txt   # one per client

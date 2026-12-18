@@ -166,9 +166,33 @@ def test_http_mode_passes_the_tokens_from_the_file_and_environment(monkeypatch, 
     assert "2 bearer token(s) accepted" in err and GOOD not in err and OTHER not in err
 
 
-def test_http_mode_without_tokens_says_none_are_required(monkeypatch, tmp_path, capsys):
-    run_main(monkeypatch, tmp_path, "--transport", "http")
-    assert "no token required" in capsys.readouterr().err
+def test_http_mode_refuses_to_start_without_tokens(monkeypatch, tmp_path):
+    with pytest.raises(SystemExit, match="needs at least one bearer token"):
+        run_main(monkeypatch, tmp_path, "--transport", "http")
+
+
+@pytest.mark.parametrize("env", ["", " , ,"])
+def test_an_empty_token_variable_does_not_turn_authentication_off(monkeypatch, tmp_path, env):
+    with pytest.raises(SystemExit, match="needs at least one bearer token"):
+        run_main(monkeypatch, tmp_path, "--transport", "http", env=env)
+
+
+def test_no_auth_serves_without_tokens_and_says_so(monkeypatch, tmp_path, capsys):
+    [kw] = run_main(monkeypatch, tmp_path, "--transport", "http", "--no-auth")
+    assert kw["tokens"] == []
+    assert "authentication is OFF" in capsys.readouterr().err
+
+
+def test_no_auth_conflicts_with_configured_tokens(monkeypatch, tmp_path):
+    with pytest.raises(SystemExit, match="conflicts"):
+        run_main(monkeypatch, tmp_path, "--transport", "http", "--no-auth", env=GOOD)
+
+
+def test_no_auth_only_works_with_http(monkeypatch, capsys):
+    monkeypatch.setattr(sys, "argv", ["x", "--no-auth"])
+    with pytest.raises(SystemExit):
+        server.parse_arguments()
+    assert "--no-auth only work with --transport http" in capsys.readouterr().err
 
 
 def test_a_bad_tokens_file_stops_the_server_from_starting(monkeypatch, tmp_path):

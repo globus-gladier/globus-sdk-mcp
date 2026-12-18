@@ -196,8 +196,8 @@ def parse_arguments() -> argparse.Namespace:
         default="stdio",
         help=(
             "How clients connect: 'stdio' (the client starts this process; the default) or 'http'"
-            " (streamable HTTP, one server for many clients). Unless bearer tokens are set (see"
-            " --tokens-file), whoever can reach the port acts with this server's Globus identity."
+            " (streamable HTTP, one server for many clients). HTTP mode requires bearer tokens (see"
+            " --tokens-file) unless you pass --no-auth."
         ),
     )
     parser.add_argument(
@@ -223,12 +223,22 @@ def parse_arguments() -> argparse.Namespace:
             f" {TOKENS_ENV_VAR} environment variable, comma separated; both are combined."
         ),
     )
+    parser.add_argument(
+        "--no-auth",
+        action="store_true",
+        help=(
+            "HTTP only: serve without requiring a bearer token, so whoever can reach the port acts"
+            " with this server's Globus identity. Without this flag, HTTP mode refuses to start"
+            " unless at least one token is configured."
+        ),
+    )
     args = parser.parse_args()
     http_only = {
         "--host": args.host,
         "--port": args.port,
         "--path": args.path,
         "--tokens-file": args.tokens_file,
+        "--no-auth": args.no_auth or None,
     }
     if args.transport != "http" and (given := [f for f, v in http_only.items() if v is not None]):
         parser.error(f"{', '.join(given)} only work with --transport http")
@@ -265,6 +275,14 @@ def main() -> None:
             tokens = load_tokens(args.tokens_file)
         except ValueError as err:
             sys.exit(f"error: {err}")
+        if args.no_auth and tokens:
+            sys.exit("error: --no-auth conflicts with the bearer tokens that are configured")
+        if not tokens and not args.no_auth:
+            sys.exit(
+                "error: HTTP mode needs at least one bearer token: pass --tokens-file or set"
+                f" {TOKENS_ENV_VAR} (comma separated), or pass --no-auth to serve without"
+                " authentication."
+            )
     elif os.environ.get(TOKENS_ENV_VAR):
         print(f"warning: {TOKENS_ENV_VAR} is ignored with --transport stdio.", file=sys.stderr)
     warden.record_session_start(
@@ -295,7 +313,11 @@ def main() -> None:
         )
     print(
         f"serving MCP over HTTP at http://{host}:{port}{path}, "
-        + (f"{len(tokens)} bearer token(s) accepted" if tokens else "no token required"),
+        + (
+            f"{len(tokens)} bearer token(s) accepted"
+            if tokens
+            else "authentication is OFF (--no-auth)"
+        ),
         file=sys.stderr,
     )
     serve_http(server, host=host, port=port, path=path, tokens=tokens)
